@@ -1,0 +1,266 @@
+:root {
+  color-scheme: dark;
+  --fg: #eaf3fb;
+  --light: #a9c1d4;
+  --mint: #5be3cb;
+  --accent: #ffc674;
+  --line: #273e55;
+  --base: #091421;
+  --card: #112234;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--fg);
+  background: var(--base);
+  font:
+    16px/1.5 'Microsoft YaHei',
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main {
+  width: min(1190px, 94%);
+  margin: 34px auto;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 31px;
+}
+h2 {
+  font-size: 19px;
+  margin-bottom: 13px;
+}
+.eyebrow {
+  font-size: 12px;
+  letter-spacing: 2px;
+  font-weight: 700;
+  color: var(--mint);
+}
+header,
+.tools,
+nav,
+.inspect,
+#mana {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+header,
+.inspect,
+#mana {
+  justify-content: space-between;
+}
+button,
+select {
+  font: inherit;
+  border: 1px solid #35516a;
+  color: var(--fg);
+  background: #1b3146;
+  border-radius: 9px;
+  padding: 9px 16px;
+  cursor: pointer;
+}
+button:hover,
+button:focus-visible,
+select:focus-visible {
+  border-color: var(--mint);
+  outline-color: var(--mint);
+}
+button.cta,
+button[aria-pressed='true'] {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: #032e2e;
+  font-weight: 700;
+}
+select {
+  width: 100%;
+  max-width: 276px;
+  margin-top: 6px;
+}
+#notice {
+  font-size: 14px;
+  color: var(--accent);
+  margin: 12px 0 19px;
+}
+section {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  padding: 22px;
+}
+.summary {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr 0.75fr;
+  gap: 24px;
+  align-items: center;
+}
+small,
+label,
+th,
+p,
+footer {
+  font-size: 14px;
+  color: var(--light);
+}
+strong {
+  display: block;
+  font-size: clamp(18px, 2vw, 27px);
+  font-weight: 650;
+  letter-spacing: -0.6px;
+  margin-top: 5px;
+}
+#damage {
+  color: var(--mint);
+}
+#remaining,
+output {
+  color: var(--accent);
+}
+nav {
+  margin: 20px 0;
+}
+nav button {
+  font-weight: 600;
+  min-width: 66px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.53fr 1fr;
+  gap: 16px;
+}
+.layout section {
+  min-width: 0;
+}
+.scroller {
+  overflow: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+}
+th,
+td {
+  text-align: left;
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--line);
+}
+th {
+  font-weight: 500;
+}
+td:nth-child(3) {
+  color: var(--mint);
+}
+tr.active td {
+  background: #193b47;
+}
+td button {
+  font: inherit;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: none;
+  text-align: left;
+}
+td button:hover {
+  text-decoration: underline;
+}
+#board {
+  margin: 8px auto 12px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  width: min(100%, 395px);
+}
+#board > * {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px dashed #30475c;
+  color: #7896b0;
+  background: #0c1b2b;
+  font-size: 14px;
+}
+#board button {
+  font-size: 19px;
+  color: var(--fg);
+  border: 1px solid #42627c;
+  background: #203954;
+  font-weight: 650;
+}
+#board .covered {
+  background: #163d42;
+  border: 1px solid #53cdb9;
+  color: #82f1de;
+}
+#board .focus {
+  background: var(--accent);
+  border: 2px solid var(--accent);
+  color: #202020;
+}
+#mana {
+  padding-top: 17px;
+  color: var(--mint);
+  font-size: 15px;
+}
+.inspect {
+  margin-top: 16px;
+}
+.inspect h2 {
+  margin-bottom: 3px;
+}
+output {
+  width: 100%;
+}
+output:empty {
+  display: none;
+}
+footer {
+  text-align: center;
+  line-height: 1.8;
+  margin: 22px auto;
+}
+@media (max-width: 850px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .summary {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .tools button {
+    font-size: 14px;
+    padding: 8px 10px;
+  }
+  section {
+    padding: 15px;
+  }
+  td,
+  th {
+    font-size: 14px;
+  }
+  main {
+    margin: 16px auto;
+  }
+  #board {
+    max-width: 355px;
+  }
+  h1 {
+    font-size: 26px;
+  }
+  header {
+    gap: 14px;
+  }
+}
