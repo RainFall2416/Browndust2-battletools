@@ -1,8 +1,12 @@
 # 潮汐 · Browndust2 Battle Tools
 
+**[下载玩家版 ZIP](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.2.0-preview.1/Tide-0.2-Offline.zip)**　·　[单独下载 Tide.html](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.2.0-preview.1/Tide.html)　·　[发行说明与源码](https://github.com/zhengson62-hue/Browndust2-battletools/releases/tag/v0.2.0-preview.1)
+
+解压后双击 `Tide.html`，点「新建」即可自由排轴。队友发来 JSON 时，点「导入」继续编辑。无需安装、登录或连接游戏。
+
 在浏览器里编排《棕色尘埃 2》的公会联合战和魔兽追踪者行动。可以从空队开始，自己加角色、写技能、换站位、查 SP 和冷却，也能导入朋友的方案继续改。
 
-**快速试用**　下载仓库 ZIP 并解压，双击 [index.html](index.html)。只想试排或发给队友时，单独复制 [Tide.html](Tide.html) 即可。请先把 HTML 保存到本机再用 Edge 或 Chrome 打开。无需安装依赖、连接游戏或登录账号。
+**需要旧版专项复算时**，在发行页的 Assets 中下载 Source code (zip)，解压后用 Edge 或 Chrome 打开 [index.html](index.html)，保留全部子目录。
 
 | 入口 | 用途 |
 | --- | --- |
