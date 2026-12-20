@@ -1,6 +1,6 @@
 # 潮汐 · Browndust2 Battle Tools
 
-**[下载 0.3 玩家包 ZIP](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.3.0/Tide-0.3-Offline.zip)**　·　[只下载自由排轴](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.3.0/Tide.html)　·　[只下载历代排轴馆](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.3.0/Tide-History.html)　·　[发行说明与源码](https://github.com/zhengson62-hue/Browndust2-battletools/releases/tag/v0.3.0)
+**[下载 0.3 玩家包 ZIP](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide-0.3-Offline.zip)**　·　[只下载自由排轴](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide.html)　·　[只下载历代排轴馆](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide-History.html)　·　[发行说明与源码](https://github.com/accleracter/Browndust2-battletools/releases/tag/v0.3.0)
 
 下载玩家包后解压，用 Edge 或 Chrome 打开下面任意一个文件。无需安装、登录或连接游戏。
 

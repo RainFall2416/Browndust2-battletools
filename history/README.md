@@ -1,6 +1,6 @@
 # 历代排轴馆
 
-在[发行页](https://github.com/zhengson62-hue/Browndust2-battletools/releases/tag/v0.3.0)下载 `Tide-History.html`，用桌面浏览器打开即可离线播放。默认定位在第 16 条的 T15。点「重播」回到 T1，左右键切换回合，上下键切换方案，空格暂停或继续。
+在[发行页](https://github.com/accleracter/Browndust2-battletools/releases/tag/v0.3.0)下载 `Tide-History.html`，用桌面浏览器打开即可离线播放。默认定位在第 16 条的 T15。点「重播」回到 T1，左右键切换回合，上下键切换方案，空格暂停或继续。
 
 ## 建议先对比的三组方案
 
