@@ -264,3 +264,9 @@ footer {
     gap: 14px;
   }
 }
+main > a {
+  display: inline-block;
+  margin-bottom: 16px;
+  color: #6ce1cc;
+  text-decoration: none;
+}

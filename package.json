@@ -1,11 +1,12 @@
 {
   "name": "tide-raid-planner",
-  "version": "0.1.0-preview.1",
+  "version": "0.2.0-preview.1",
   "private": true,
   "license": "UNLICENSED",
-  "description": "单队公会战离线复算与末轮行动顺序比较",
+  "description": "潮汐 · 公会战与魔兽追踪者自由排轴、离线试算和方案分享",
   "scripts": {
-    "test": "node --test test/core.test.cjs",
+    "test": "node --test test/core.test.cjs test/planner.test.cjs",
+    "build": "node tools/build.cjs",
     "demo": "node tools/demo.cjs"
   },
   "engines": {

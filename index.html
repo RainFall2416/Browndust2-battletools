@@ -2,80 +2,44 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>潮汐 · 公会战离线复算</title>
-    <link rel="stylesheet" href="style.css" />
-    <script defer src="src/raid13.js"></script>
-    <script defer src="src/raid15.js"></script>
-    <script defer src="src/replay.js"></script>
-    <script defer src="src/example.js"></script>
-    <script defer src="src/view.js"></script>
+    <title>潮汐 · 自由排轴</title>
+    <link rel="stylesheet" href="planner.css" />
+    <script defer src="src/planner.js"></script>
+    <script defer src="src/teams.js"></script>
+    <script defer src="src/poster.js"></script>
+    <script defer src="src/editor.js"></script>
   </head>
   <body>
-    <main>
-      <header>
-        <div>
-          <p class="eyebrow">TIDE &nbsp; / &nbsp; RAID PLANNER</p>
-          <h1>潮汐 · 公会战复算</h1>
+    <header>
+      <div class="shell top">
+        <div class="brand">
+          <svg width="37" height="37" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+            <path
+              d="M3 16Q12 3 21 12T37 10M3 24Q12 11 21 20T37 18M3 32Q12 19 21 28T37 26"
+              stroke="currentColor"
+              stroke-width="4"
+              stroke-linecap="round"
+            /></svg
+          ><b>潮汐</b><span>TIDE</span>
         </div>
+        <nav><strong>自由排轴</strong><a href="replay.html">专项复算</a></nav>
         <div class="tools">
-          <button id="reset">恢复演示</button><button id="save">导出演示 JSON</button
-          ><button class="cta" id="load">打开本地回放</button
-          ><input id="file" type="file" accept=".json,application/json" hidden />
+          <button data-act="help">使用说明</button><button data-act="import">导入</button
+          ><button data-act="export">导出方案</button
+          ><button data-act="new" class="primary">＋ 新建</button>
         </div>
-      </header>
-      <p id="notice" role="status"></p>
-      <section class="summary">
-        <div>
-          <label for="cases">当前方案</label
-          ><select id="cases"></select>
-        </div>
-        <div><small>累计伤害</small><strong id="damage"></strong></div>
-        <div><small id="label">目标剩余生命</small><strong id="remaining"></strong></div>
-        <div><small>模型判定</small><strong id="status"></strong></div>
-      </section>
-      <nav aria-label="我方行动回合" id="turns"></nav>
-      <div class="layout">
-        <section>
-          <h2 id="headline">行动顺序</h2>
-          <div class="scroller">
-            <table>
-              <thead>
-                <tr>
-                  <th>顺位</th>
-                  <th>角色</th>
-                  <th>技能</th>
-                  <th>爆发</th>
-                  <th>SP</th>
-                  <th>冷却至</th>
-                  <th>站位</th>
-                </tr>
-              </thead>
-              <tbody id="list"></tbody>
-            </table>
-          </div>
-          <div id="mana"></div>
-        </section>
-        <section>
-          <h2>5 × 5 站位</h2>
-          <div id="board"></div>
-          <p id="help">从右往左为 1 至 5 列。选择角色查看本次技能对我方的作用范围。</p>
-        </section>
       </div>
-      <section class="inspect">
-        <div>
-          <h2>末轮顺序试排</h2>
-          <p>保持技能和站位不变，比较原顺序和任意两人互换后的结果。</p>
-        </div>
-        <button id="search">比较 29 种顺序</button><output id="best" aria-live="polite"></output>
-      </section>
-      <footer>
-        非官方工具 · 全程离线 · 开发预览版<br />演示使用虚构面板。双主攻存活与伤害按专用模型估算，其他成员需另验。导入只留在当前页面，不上传。
-      </footer>
-    </main>
+    </header>
+    <main class="shell" id="app"></main>
+    <input type="file" id="file" accept=".json,application/json" hidden />
+    <dialog id="popup" aria-labelledby="dialogTitle"><div id="inside"></div></dialog>
+    <div id="toast" role="status"></div>
+    <section id="paper"></section>
+    <noscript>请在启用 JavaScript 的现代浏览器中打开。</noscript>
   </body>
 </html>
