@@ -13,7 +13,8 @@ function build() {
     .join('\n;\n');
   if (/<\/(?:script|style)\b/i.test(code + css)) throw Error('Unexpected closing tag in source');
   const page = read('index.html')
-    .replace(/<a\s+href="replay\.html">[^<]+<\/a>/, '')
+    .replace(/<a\s+href="(?:Tide-History|replay)\.html">[^<]+<\/a>/g, '')
+    .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->')
     .replace(/<link\s+rel="stylesheet"\s+href="planner\.css"\s*\/?>/, () => '<style>' + css + '</style>')
     .replace(/^[ \t]*<script defer src="src\/[a-z]+\.js"><\/script>\n/gm, '')
     .replace(
@@ -30,12 +31,16 @@ function build() {
   return page;
 }
 if (require.main === module) {
-  const data = build();
-  const file = path.join(root, 'Tide.html');
-  if (process.argv.includes('--check')) {
-    if (!fs.existsSync(file) || read('Tide.html') !== data)
-      throw Error('Rebuild Tide.html with node tools/build.cjs');
-  } else fs.writeFileSync(file, data);
-  console.log('Tide.html · ' + Buffer.byteLength(data) + ' bytes');
+  for (const [name, data] of [
+    ['Tide.html', build()],
+    ['Tide-History.html', require('./history.cjs').buildHistory()],
+  ]) {
+    const file = path.join(root, name);
+    if (process.argv.includes('--check')) {
+      if (!fs.existsSync(file) || read(name) !== data)
+        throw Error('Rebuild ' + name + ' with node tools/build.cjs');
+    } else fs.writeFileSync(file, data);
+    console.log(name + ' · ' + Buffer.byteLength(data) + ' bytes');
+  }
 }
 module.exports = build;

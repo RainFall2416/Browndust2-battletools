@@ -16,3 +16,6 @@ coverage/
 *.onnx
 *.wav
 .DS_Store
+
+!history/parameters.json
+!history/records.json

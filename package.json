@@ -1,13 +1,14 @@
 {
   "name": "tide-raid-planner",
-  "version": "0.2.0-preview.1",
+  "version": "0.3.0",
   "private": true,
-  "license": "UNLICENSED",
-  "description": "潮汐 · 公会战与魔兽追踪者自由排轴、离线试算和方案分享",
+  "license": "MIT",
+  "description": "潮汐 · 自由排轴、历代方案演示与逐轮复算",
   "scripts": {
-    "test": "node --test test/core.test.cjs test/planner.test.cjs",
+    "test": "node --test test/core.test.cjs test/planner.test.cjs test/history.test.cjs",
     "build": "node tools/build.cjs",
-    "demo": "node tools/demo.cjs"
+    "demo": "node tools/demo.cjs",
+    "build:check": "node tools/build.cjs --check"
   },
   "engines": {
     "node": ">=20"

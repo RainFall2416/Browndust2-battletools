@@ -1,8 +1,12 @@
 # 潮汐 · Browndust2 Battle Tools
 
-**[下载玩家版 ZIP](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.2.0-preview.1/Tide-0.2-Offline.zip)**　·　[单独下载 Tide.html](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.2.0-preview.1/Tide.html)　·　[发行说明与源码](https://github.com/zhengson62-hue/Browndust2-battletools/releases/tag/v0.2.0-preview.1)
+**[下载 0.3 玩家包 ZIP](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.3.0/Tide-0.3-Offline.zip)**　·　[只下载自由排轴](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.3.0/Tide.html)　·　[只下载历代排轴馆](https://github.com/zhengson62-hue/Browndust2-battletools/releases/download/v0.3.0/Tide-History.html)　·　[发行说明与源码](https://github.com/zhengson62-hue/Browndust2-battletools/releases/tag/v0.3.0)
 
-解压后双击 `Tide.html`，点「新建」即可自由排轴。队友发来 JSON 时，点「导入」继续编辑。无需安装、登录或连接游戏。
+下载玩家包后解压，用 Edge 或 Chrome 打开下面任意一个文件。无需安装、登录或连接游戏。
+
+- **自己排轴**　双击 `Tide.html`，点「新建」从空队开始，也可以用队友发来的 JSON 继续排。
+- **看 16 条代表轴**　双击 `Tide-History.html`，点「演示模式」播放每轮出手与站位。点「伤害核算」查看血线和末击，点「逐轮对比」对照两条路线。
+- **改一条历史轴**　在排轴馆点「导出排轴」，回到 `Tide.html` 点「导入」。0.3 已支持保留狂潮行动。自由模式按通用规则估算伤害，历史成绩请在排轴馆复算。
 
 在浏览器里编排《棕色尘埃 2》的公会联合战和魔兽追踪者行动。可以从空队开始，自己加角色、写技能、换站位、查 SP 和冷却，也能导入朋友的方案继续改。
 
@@ -11,6 +15,7 @@
 | 入口 | 用途 |
 | --- | --- |
 | [Tide.html](Tide.html) | 单文件自由排轴，断网可用，包含模板和导出功能 |
+| [Tide-History.html](Tide-History.html) | 16 条代表方案、5×5 站位、SP 与增益核对、面板试算。详见[复算说明](history/README.md) |
 | [index.html](index.html) | 多文件完整版，包含自由排轴和专项复算入口。保留所有子目录 |
 | [replay.html](replay.html) | 旧版水之统治者 T13 / T15 专项模型，复核对应版本的存档 |
 | [FORMAT.md](FORMAT.md) | 自由方案、旧回放格式与计算约定 |
@@ -47,7 +52,7 @@
 Node.js 20 或更新版本。构建和单元测试只依赖内置模块。
 
 ```sh
-node --test test/core.test.cjs test/planner.test.cjs
+node --test test/core.test.cjs test/planner.test.cjs test/history.test.cjs
 node tools/build.cjs
 node tools/build.cjs --check
 ```
@@ -57,7 +62,8 @@ node tools/build.cjs --check
 | [planner.js](src/planner.js) | 自由排轴结构、校验、按序结算、试填和试排 |
 | [teams.js](src/teams.js) | 练习模板和专项档案转换 |
 | [editor.js](src/editor.js) 与 [poster.js](src/poster.js) | 编辑、撤销、文件操作、打印及图片 |
-| [build.cjs](tools/build.cjs) | 以本地脚本和样式生成带内容安全策略的 Tide.html |
+| [build.cjs](tools/build.cjs) 和 [history.cjs](tools/history.cjs) | 从本地源码生成两份离线 HTML，并校验生成结果 |
+| [history](history/) | 精选方案、历史模型、逐轮核算和演示页面源码 |
 | [raid13.js](src/raid13.js)、[raid15.js](src/raid15.js)、[replay.js](src/replay.js) | 两个专项规则快照及其复算入口 |
 | [gear.js](src/gear.js) | 独立配装编程接口，输入样例见 [专项测试](test/core.test.cjs) |
 
@@ -65,4 +71,6 @@ node tools/build.cjs --check
 
 ## 授权状态
 
-这是独立爱好者开发的非官方工具，与游戏开发商及发行商无隶属关系。名称用来识别适配对象。当前版本是开发预览，尚未指定开源许可证。
+本项目的原创程序、文档和排轴示例以 [MIT 许可证](LICENSE) 发布。复制或再分发时请保留版权及许可声明。
+
+这是玩家制作的非官方工具，与游戏开发商及发行商无隶属关系。游戏名称、角色与技能名称用于识别适配对象，相关商标和第三方内容的权利归各自权利人所有。

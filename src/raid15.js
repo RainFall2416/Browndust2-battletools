@@ -1,6 +1,7 @@
 'use strict';
 // Standalone numeric model. Inputs are skill parameters and a sequence of decisions.
-function createRaid15(data, slot = 0, expanded = true) {
+// The archive includes one single-ET route. Existing replay callers require two ETs.
+function createRaid15(data, slot = 0, expanded = true, singleET = false) {
   if (![0, 1, 3, 4].includes(slot)) throw Error('unsupported team');
   const lookup = Object.fromEntries(data.map(([n, s, x]) => [n, x])),
     boss = data[0][2],
@@ -585,10 +586,11 @@ function createRaid15(data, slot = 0, expanded = true) {
           if (first < o.early || gReady[g] > t || t >= first + 6) return null;
           gReady[g] = t + (g === 2 || g === 3 ? 8 : 2);
         }
-        if (t === 11 && (plan[54] !== 2 || plan[57] !== 88)) return null;
+        if (singleET ? kind(plan[i + 2]) === 22 : t === 11 && (plan[54] !== 2 || plan[57] !== 88))
+          return null;
         if (t !== 11 && kind(plan[i + 2]) === 22) return null;
         const second = t >= 13 ? turnBoard.second : null;
-        if (t >= 13 && !second) return null;
+        if (singleET ? second : t >= 13 && !second) return null;
         if (second) addET(etB, tB, t, 0, o.et);
         const queued = booking(t, half, pressure, closed, sum, o.hp);
         if (queued === 'C1' && !reserved) reserved = t;

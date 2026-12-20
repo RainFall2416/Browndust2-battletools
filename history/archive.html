@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>潮汐 · 历代排轴馆</title><style>/*CSS*/</style></head>
+<body>
+<header><div class="brand"><svg width="38" height="36" viewBox="0 0 38 36" fill="none" aria-hidden="true"><path d="M2 24C15 23 13 4 28 6c-8 4-5 11 6 10C19 29 13 13 2 24Z" fill="#4fe7cf"/><path d="M2 29c14-13 20 6 34-10C24 41 13 23 2 29Z" fill="#74acff"/></svg><b>潮汐</b><span>历代排轴馆</span></div>
+<div class="tip topinfo">公会联合战　/　水之统治者 Lv.15</div>
+<select aria-label="演示方案" id="showpick"></select><div class="tools"><button data-do="about">收录说明</button><button data-do="edit" title="导出可在潮汐自由排轴中导入的 JSON">导出排轴</button><button class="solid" data-do="present">演示模式</button></div></header>
+<div id="loading" role="status">正在读取本地档案…</div>
+<div id="app" hidden>
+<aside>
+ <div class="asidehead">
+ <div class="flex"><h2>代表方案</h2><span class="tip">16 条 · 按历程排列</span></div>
+ <select id="pick" aria-label="切换代表方案"></select>
+ </div>
+ <div id="list"></div>
+ <div class="asidefoot">↑ ↓ 切换方案　　← → 切换回合</div>
+</aside>
+<main>
+<div class="flex headline"><div><div id="labels"></div><h1 id="name"></h1></div><div class="tools"><button data-do="compare" id="compare">＋ 加入对比</button><button data-do="run" id="run">重新核算</button></div></div>
+<p id="intro"></p><div id="status" role="status"></div>
+<div id="pinned" hidden></div>
+<div class="card summary">
+ <div id="metrics"></div>
+ <div id="chart"></div>
+ <div class="controls">
+  <button data-do="back" title="上个回合 ←" aria-label="上个回合">‹</button>
+  <div id="turns"></div>
+  <button data-do="next" title="下个回合 →" aria-label="下个回合">›</button>
+  <button data-do="play" id="play">▶ 播放</button>
+  <select id="speed" title="每回合播放时长" aria-label="播放速度"><option value="6000">6 秒</option><option value="3500" selected>3.5 秒</option><option value="1800">1.8 秒</option></select>
+ </div>
+</div>
+<div class="tabs" id="tabs"><button data-tab="board">出手与站位</button><button data-tab="math">伤害核算</button><button data-tab="buff">水压与生存</button><button data-tab="stats">面板试算</button><button data-tab="diff">逐轮对比</button></div>
+<div id="detail"></div><div id="footer" class="tip"></div>
+</main></div>
+<dialog id="modal"><div class="flex"><h2 id="mtitle"></h2><button data-do="close" aria-label="关闭">关闭 ×</button></div><div id="mcontent"></div></dialog>
+<div id="toast" hidden role="status"></div>
+<script id="pack" type="application/octet-stream">__PAYLOAD__</script>
+<!--ARCHIVE_CODE--></body></html>

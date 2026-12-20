@@ -1,0 +1,790 @@
+'use strict';
+// Frozen historical rules. Keep numerical behavior stable for archived turns.
+module.exports = function createModel(data) {
+  const lookup = Object.fromEntries(data.map(([n, s, x]) => [n, x])),
+    boss = data[0][2],
+    N = lookup.内肯达莉亚,
+    F = lookup.达非;
+  const defaults = {
+    hp: boss.HP,
+    fa: F.魔法力,
+    na: N.魔法力,
+    fc: F['暴击率%'],
+    nc: N['暴击率%'],
+    fd: F['暴伤%'],
+    nd: N['暴伤%'],
+    fdef: F['物防%'],
+    ndef: N['物防%'],
+    fh: F.HP,
+    nh: N.HP,
+    fx: 0,
+    ng: 2,
+    nm: 0,
+    markHit: 60,
+    early: 11,
+    et: 4,
+    dot: 2,
+    mummy: 5,
+    shield: 11000,
+    slash: 23820,
+    screen: true,
+    strict: true,
+  };
+  const roles = ['芮彼泰雅', '海伦娜', '黛安娜', '黎维塔', '克蕾西亚', 'ET001', '内肯达莉亚', '达非'],
+    short = ['芮', '海', '黛', '黎', '克', 'ET', '内', '达'];
+  const hero = ['', '辉煌武技', '湖畔庇佑', '救赎之击', '阿隆戴特的狂潮'];
+  const name = [
+    '普攻',
+    '水上精灵',
+    '纯白祝福',
+    '贪梦之星',
+    '顶尖偶像',
+    'B级偶像',
+    '客栈晴晖',
+    '未知探究者',
+    '反乌托邦',
+    '暗黑圣女',
+    '温泉管理员',
+    '奇迹玫瑰',
+    '天守传人',
+    '纠察队',
+    'ET001',
+    '神枪手',
+    '白绫轻缠',
+    '暑假',
+    '明月',
+    '机智恋人',
+  ];
+  const sp = name.map((n) => lookup[n]?.SP || 0),
+    cd = name.map((n) => lookup[n]?.CD || 0),
+    refund = name.map((n) => lookup[n]?.回复SP || 0);
+  refund[0] = 1;
+  const types = [
+    [0, 1, 2, 3],
+    [0, 4, 5, 6],
+    [0, 7, 8],
+    [0, 9, 10, 11],
+    [0, 12, 13],
+    [0, 14],
+    [0, 15, 16],
+    [0, 17, 18, 19],
+  ];
+  function cap(k, o) {
+    return k === 15
+      ? o.ng
+      : k === 16
+        ? o.nm
+        : k === 19
+          ? o.fx
+          : k === 6 && !o.full
+            ? 2
+            : lookup[name[k]]?.爆发上限 || 0;
+  }
+  const code = (k, b = 0) => 4 * k + b,
+    kind = (x) => x >> 2,
+    stage = (x) => x & 3;
+  const loc = (i) => 'ABCDE'[(i / 5) | 0] + ((i % 5) + 1),
+    parse = (s) => 'ABCDE'.indexOf(s[0]) * 5 + Number(s[1]) - 1,
+    y = (i) => Math.floor(i / 5),
+    x = (i) => i % 5;
+  const near = (a, b) => Math.abs(x(a) - x(b)) <= 1 && Math.abs(y(a) - y(b)) <= 1;
+  const cross = (a, b) => x(a) === x(b) || y(a) === y(b);
+  const hazard = (t, p) =>
+    t === 3
+      ? (y(p) + x(p)) % 2 === 0
+      : t === 7
+        ? Math.abs(y(p) - 2) <= 1
+        : x(p) < 5 - Math.abs(y(p) - 2);
+  const pose = (t) =>
+    t === 3 ? '与深海的契约' : t === 7 ? '山脉斩' : t >= 19 ? '大陆沉降' : '大地支配者';
+  // Snapshot active damage-over-time effects on each boss part when B2 resolves.
+  function mountainMask(bleed, end, blood, when = 8) {
+    let mask = 0;
+    for (let z = 0; z < bleed.length; z++)
+      if ((bleed[z] > 0 && end[z] > when) || blood[z] > when) mask |= 1 << z;
+    return mask;
+  }
+  function partGuard(z, t, mask, global = 1) {
+    return mask & (1 << z) && t >= 8 && t < 28 ? Math.min(0.1, global) : global;
+  }
+  // User-provided coefficients. Loss is in percentage points, computed before the first allied action.
+  function gauge(links, loss) {
+    let damage = Math.min(100, Math.max(0, loss)) * 75,
+      raw = links + damage;
+    return {
+      links,
+      loss,
+      damage,
+      raw,
+      value: Math.min(1000, raw),
+      ready: raw >= 1000,
+      need: Math.max(0, 1000 - raw),
+      needHP: Math.max(0, (1000 - links) / 75),
+    };
+  }
+  const nextPlayerRound = (t) => t + (t % 2 ? 2 : 1);
+  // Check the HP threshold only at the opening of an allied round. Order C1 -> C2 or C4.
+  function booking(t, half, pressure, closed, sum, hp) {
+    if (!half || closed || t < nextPlayerRound(half)) return '';
+    if (!pressure) return 'C1';
+    if (t > pressure) return sum * 10 >= 7 * hp ? 'C4' : 'C2';
+    return '';
+  }
+  const cells = boss.部位.split(' ').map(parse),
+    weak = cells.map((i) => boss.弱点.split(' ').includes(loc(i)));
+  const rows = [0, 1, 2, 3, 4].map((j) => cells.map((p, i) => i).filter((i) => y(cells[i]) === j));
+  const patterns = Array.from({ length: 20 }, (_, k) =>
+    rows.map((row, h) => {
+      const a = cells[row[0]],
+        b = cells[row[1]];
+      return cells
+        .map((p, i) => i)
+        .filter((i) => {
+          let p = cells[i],
+            d = x(p) - x(a),
+            v = Math.abs(y(p) - h);
+          if (k === 17 || k === 19) return near(p, b);
+          if (k === 18) return x(p) === x(b) && v <= 1;
+          if (k === 12 || k === 11) return d >= 0 && d <= (k === 12 ? 2 : 1) && v <= d;
+          if (k === 13) return v === 0 && d < 3;
+          if (k === 15) return v === 0;
+          if (k === 16) return Math.abs(d - 1) + v <= 1;
+          return i === row[0];
+        });
+    })
+  );
+  const mummy2 = rows.map((r) => r.slice(0, 2)),
+    mummy7 = patterns[17];
+  const range = (k, p, o) =>
+    k === 16 && o.mummy === 2
+      ? mummy2[y(p)]
+      : k === 16 && o.mummy === 7
+        ? mummy7[y(p)]
+        : patterns[k][y(p)];
+  // A placement is produced by geometric constraints. No input formation is used.
+  const boards = [];
+  function layout(p) {
+    let key = p.join(',');
+    if (!boards.some((b) => b.key === key)) {
+      let covered = 0;
+      for (let n = 0; n < 8; n++) if (near(p[0], p[n])) covered |= 1 << n;
+      boards.push({ p, key, covered });
+    }
+  }
+  function arrange(rowF, rowN, rowG, rowL, shape, side, avoid) {
+    let p = Array(8).fill(-1),
+      taken = new Set(),
+      r = side ? 3 : 1;
+    function put(w, j, cols) {
+      for (let l of cols) {
+        let z = j * 5 + l;
+        if (!taken.has(z)) {
+          taken.add(z);
+          p[w] = z;
+          return true;
+        }
+      }
+      return false;
+    }
+    put(0, r, [2]);
+    put(7, rowF, [1, 3]);
+    put(6, rowN, [3, 1]);
+    if (avoid) {
+      if (!put(4, rowG, [1, 3])) put(4, 4, [1, 3]);
+      put(2, 4, [3, 1]);
+      put(3, 0, [1, 3]);
+      put(1, 2 * r === 2 ? 3 : 1, [2, 0, 4]);
+      put(5, r, [4, 0]);
+    } else {
+      if (shape === 0) put(2, 2, [2]);
+      put(4, rowG, [2, 0, 4, 1, 3]);
+      put(3, rowL, [2, 0, 4, 1, 3]);
+      if (p[2] < 0) put(2, 2, [2, 4, 0, 1, 3]);
+      put(1, shape === 2 ? 0 : 4 - r, shape === 2 ? [3, 4, 2] : [2, 1, 3, 4, 0]);
+      put(5, shape === 2 ? 4 : r, shape === 2 ? [4, 3, 2] : [1, 3, 4, 0, 2]);
+    }
+    if (p.every((i) => i >= 0)) layout(p);
+  }
+  for (let side of [0, 1])
+    for (let f of [2, 1, 3])
+      for (let n of [2, 1, 3])
+        for (let g of [2, 1])
+          for (let l of [2, 3]) {
+            for (let shape = 0; shape < 3; shape++) arrange(f, n, g, l, shape, side, false);
+            arrange(f, n, g, l, 0, side, true);
+          }
+  const regular = [],
+    safe = [],
+    spread = [];
+  for (let [i, b] of boards.entries()) {
+    if (b.p.every((v) => !hazard(3, v))) safe.push(i);
+    if (cross(b.p[2], b.p[7]) && cross(b.p[2], b.p[6]) && (b.covered & 192) === 192) regular.push(i);
+    if (b.p[2] === 12 && b.p[6] === 13 && b.p[7] === 11 && b.p[1] < 5) spread.push(i);
+  }
+  // F or N can be the recipient of the inn. Stable buffs first, chain setup before carries.
+  const orders = [];
+  for (let dps of [
+    [6, 7],
+    [7, 6],
+  ])
+    for (let guest of [6, 7])
+      for (let setup of [
+        [4, 3],
+        [3, 4],
+      ]) {
+        let line = [0, 5, 2, ...setup, ...dps];
+        line.splice(line.indexOf(guest), 0, 1);
+        orders.push([[0, 1, 5, 2, ...setup, ...dps], line]);
+      }
+  const width = 11; // eight actions, order, placement, golem
+  const compare = (a, b) => (a.kill || 100) - (b.kill || 100) || b.total - a.total;
+  function createEvaluator(opts) {
+    const o = { ...defaults, ...opts },
+      fmax = o.fh,
+      nmax = o.nh,
+      atk = [o.na, o.fa],
+      rate = [o.nc * 0.01, o.fc * 0.01],
+      crit = [o.nd * 0.01, o.fd * 0.01],
+      attr = [(o.nwind ?? N['风伤%']) * 0.01, (o.fwind ?? F['风伤%']) * 0.01];
+    const count = cells.length,
+      chain = new Float64Array(count),
+      keep = new Int32Array(count),
+      ceil = new Int32Array(count),
+      bleed = new Int32Array(count),
+      end = new Int32Array(count),
+      tick = new Float64Array(count),
+      mark = new Int32Array(count),
+      debuff = new Int32Array(count),
+      blood = new Int32Array(count);
+    const deduct = new Int32Array(8),
+      ready = new Int32Array(20),
+      gReady = new Int32Array(5),
+      paid = new Int32Array(8),
+      guest = new Int32Array(8),
+      water = new Int32Array(8),
+      dream = new Int32Array(8);
+    const caps = name.map((_, k) => cap(k, o)),
+      hp = [nmax, fmax],
+      maxhp = hp.slice(),
+      raw = [(1 - o.ndef / 100) * 0.5, (1 - o.fdef / 100) * 0.5];
+    function evaluate(plan, log = false) {
+      for (let arr of [
+        chain,
+        keep,
+        ceil,
+        bleed,
+        end,
+        tick,
+        mark,
+        debuff,
+        blood,
+        deduct,
+        ready,
+        gReady,
+        guest,
+        water,
+        dream,
+      ])
+        arr.fill(0);
+      let dBonus = 0,
+        hBonus = 0,
+        lBonus = 0,
+        dreamVal = [0, 0, 0, 0, 0, 0, 0, 0],
+        innVal = [0, 0, 0, 0, 0, 0, 0, 0],
+        aura = 0,
+        healing = 0,
+        defense = 0,
+        mitigation = 0,
+        hot = 0,
+        idol = 0,
+        chapel = 0,
+        moon = 0,
+        et = 0,
+        until = 0,
+        mana = boss.初始SP,
+        sum = 0,
+        kill = 0,
+        first = 0,
+        blocked = 0,
+        pressure = 0,
+        closed = 0,
+        broken = 0,
+        mine = 0,
+        reserved = 0,
+        death = 0,
+        minLife = 1,
+        half = 0,
+        trace = log ? [] : null,
+        prev = 0,
+        totalLinks = 0,
+        mountain = 0,
+        preShield = 0,
+        chargeAt = 0;
+      hp[0] = nmax;
+      hp[1] = fmax;
+      for (let i = 0, t = 1; i < plan.length; i += width, t += 2) {
+        const g = plan[i + 10],
+          turnBoard = boards[plan[i + 9]],
+          pos = turnBoard.p,
+          cover = turnBoard.covered,
+          seq = orders[plan[i + 8]][kind(plan[i + 1]) === 6 ? 1 : 0];
+        const last = i + width === plan.length,
+          start = mana,
+          costs = log ? [] : null;
+        if (g) {
+          if (!first) {
+            first = t;
+            chargeAt = totalLinks;
+            if (o.minLinks && chargeAt < o.minLinks) return null;
+            const loss = (100 * sum) / o.hp;
+            if (o.checkGauge && chargeAt + loss * 75 < 1000 + (o.chargePad || 0)) return null;
+            if (o.requireSummon && first !== o.requireSummon) return null;
+          }
+          if (first < o.early || gReady[g] > t || t >= first + 6) return null;
+          gReady[g] = t + (g === 2 || g === 3 ? 8 : 2);
+        }
+        const queued = booking(t, half, pressure, closed, sum, o.hp);
+        if (queued === 'C1' && !reserved) reserved = t;
+        if (queued === 'C4') {
+          broken = t + (o.deferBreak ? 1 : 0);
+          closed = t;
+        }
+        if (queued === 'C2' && o.mineOnQueue) {
+          mine = t;
+          blocked = t + 10;
+          closed = t;
+        }
+        const breakActive = broken > 0 && t >= broken && t < broken + (o.shortBreak ? 2 : 3);
+        if (t === 1) mana -= spGuard();
+        let returns = 0,
+          burst = 0,
+          white = 0,
+          ward = 0,
+          stageBefore = sum;
+        for (let a = 0; a < 8; a++) {
+          const k = kind(plan[i + a]),
+            b = stage(plan[i + a]),
+            free = k === 18 && moon > t;
+          if (b > caps[k] || (!free && ready[k] > t) || !types[a].includes(k)) return null;
+          const add = b + (k === 16 && b ? 1 : 0);
+          paid[a] = free ? 0 : Math.max(0, sp[k] + add - (deduct[a] > t ? 1 : 0));
+          burst += add;
+          mana -= paid[a];
+          returns += refund[k];
+        }
+        if (mana < 0) return null;
+        const spent = start - mana,
+          guard = blocked > t ? 0.1 : 1,
+          inv = g === 3 || breakActive;
+        if (t >= until) et = 0;
+        if (t === 3 && !safe.includes(plan[i + 9])) return null;
+        const gHits = g === 1 || g === 3 ? 1 : g === 4 ? 9 : 0;
+        for (let z = 0; z < count; z++) {
+          if (t >= end[z]) bleed[z] = 0;
+          if (t >= keep[z]) chain[z] = 0;
+          if (g === 1) blood[z] = t + 10;
+          if (gHits && (g !== 4 || Math.abs(y(cells[z]) - 2) <= 1)) {
+            chain[z] += gHits;
+            totalLinks += gHits;
+            sum += Math.floor(
+              (g === 1 ? 84000 : g === 3 ? 600000 : 9 * 96000) * partGuard(z, t, mountain, guard)
+            );
+          }
+        }
+        for (let j = 0; j < 8; j++) {
+          const a = seq[j],
+            k = kind(plan[i + a]),
+            b = stage(plan[i + a]),
+            bit = 1 << a,
+            free = k === 18 && moon > t;
+          if (k && !free)
+            ready[k] =
+              t +
+              cd[k] +
+              1 -
+              (k === 19 && b === 3 ? 4 : (k === 16 && b === 3) || (k === 13 && o.full) ? 2 : 0);
+          const s0 = sum;
+          if (a === 7 && k !== 18) moon = 0;
+          if (k === 18 && !free) moon = t + 6;
+          if (k === 1 || k === 3)
+            for (let z = 0; z < 8; z++)
+              if (cover & (1 << z)) {
+                if (k === 1) {
+                  deduct[z] = t + 8;
+                  water[z] = t + 8;
+                } else {
+                  dream[z] = t + 6;
+                  dreamVal[z] = 1.25 + (o.selfDream ? 0 : 0.5 * b);
+                }
+              }
+          if (k === 2) white = cover;
+          if (k === 3) mitigation = t + 6;
+          if (k === 4) defense = t + 4;
+          if (k === 5) {
+            idol = t + 4;
+            hBonus = 1.15 + 0.25 * b;
+          }
+          if (k === 6) {
+            let next = seq[j + 1];
+            guest[next] = t + 8;
+            innVal[next] = 2 + 0.4 * b;
+            for (let q of types[next]) if (ready[q] > t) ready[q] -= 2;
+          }
+          if (k === 7) {
+            aura = t + 8;
+            dBonus = 2.2 + 0.25 * b;
+          }
+          if (k === 8) ward = o.shield;
+          if (k === 9) chapel = t + 4;
+          if (k === 10) {
+            lBonus = 1.3 + 0.15 * b;
+            hot = t + 6;
+            healing = t + 4;
+          }
+          if (k === 14) {
+            et = Math.min(o.et, et + 1);
+            until = t + 4;
+          }
+          let cast = log
+            ? {
+                a,
+                k,
+                b,
+                pos: pos[a],
+                sp: paid[a],
+                free,
+                back: refund[k],
+                next: k === 6 ? seq[j + 1] : null,
+              }
+            : null;
+          const step = 1 + (white & bit ? 1 : 0) + (k === 12 && b === 3 ? 1 : 0);
+          if (k === 0 || k === 11 || k === 12 || k === 13) {
+            const list = range(k, pos[a], o),
+              links = (k === 11 || k === 12 ? 5 : k === 13 ? 3 : 1) * step;
+            for (let z of list) {
+              chain[z] += links;
+              totalLinks += links;
+              if (k === 12) {
+                ceil[z] = b >= 2 ? 20 : 15;
+                keep[z] = t + (b ? 6 : 4);
+              }
+            }
+            if (o.full && o.glacia && (k === 12 || k === 13)) {
+              for (let z of list)
+                sum += Math.floor(
+                  o.glacia *
+                    (idol > t ? 1 + hBonus : 1) *
+                    (k === 12 ? 1.6 * 5 : 3.6 * 3) *
+                    partGuard(z, t, mountain, guard)
+                );
+            }
+            if (log) {
+              cast.cells = list;
+              cast.links = links;
+              cast.damage = sum - s0;
+            }
+          }
+          if (k >= 15) {
+            const idx = a - 6,
+              propAura = aura > t && cross(pos[2], pos[a]),
+              hasWhite = (white & bit) !== 0;
+            let marked = 0;
+            if (k === 16) for (let n = 0; n < count; n++) if (mark[n] > t) marked++;
+            const chance =
+              rate[idx] + (propAura ? 0.3 : 0) + (idol > t ? 0.5 : 0) + (chapel > t ? 0.5 : 0);
+            const bonus = Math.min(
+              100,
+              crit[idx] + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, chance - 1) * 6
+            );
+            const magic = atk[idx] * (idol > t ? 1 + hBonus : 1);
+            const prop =
+              attr[idx] +
+              (water[a] > t ? 0.5 : 0) +
+              (hasWhite ? 1 : 0) +
+              (propAura ? dBonus : 0) +
+              et * 0.5;
+            const amp = (t >= 5 && t <= 11 ? 1 : 0) + (inv ? 2 : 0) + (guest[a] > t ? innVal[a] : 0);
+            const hits =
+              k === 15
+                ? 10 + (b >= 2 ? 2 : 0)
+                : k === 16
+                  ? 10 + (b ? 2 : 0)
+                  : k === 17
+                    ? 4
+                    : k === 18
+                      ? 2
+                      : 1;
+            const list = range(k, pos[a], o);
+            let stackSum = 0;
+            if (log)
+              Object.assign(cast, {
+                cells: list,
+                marked,
+                hits,
+                prop,
+                amp,
+                chance,
+                bonus,
+                magic,
+                propAura,
+                hasWhite,
+                inn: guest[a] > t,
+                dream: dream[a] > t,
+                et,
+                detail: [],
+              });
+            for (let z of list) {
+              const stacks = bleed[z] + (blood[z] > t ? 1 : 0);
+              stackSum += stacks;
+              if (k === 15) {
+                mark[z] = t + 6;
+                if (b) debuff[z] = t + 4;
+              }
+              const coefficient =
+                k === 15
+                  ? o.markHit / 100 + (b === 3 ? 0.3 : 0)
+                  : k === 16
+                    ? (o.full ? 0.9 : 0.8) + (b >= 2 ? 0.1 : 0)
+                    : k === 17
+                      ? 1
+                      : k === 18
+                        ? 6.5
+                        : stacks
+                          ? stacks * (3 + 0.5 * Math.min(b, 2))
+                          : 1;
+              const mult = magic * coefficient * (1 + prop) * (weak[z] ? 2 : 1);
+              const factor =
+                0.1 + (debuff[z] > t ? 0.03 : 0) + (k === 16 ? 0.02 * Math.min(10, marked) : 0);
+              const reduction = partGuard(z, t, mountain, guard);
+              let before = chain[z],
+                v = 0,
+                current = sum;
+              for (let h = 0; h < hits; h++) {
+                const ch = chain[z];
+                const critFactor = 1 + bonus * (weak[z] && ch >= 3 ? 1 : Math.min(1, chance));
+                v =
+                  mult *
+                  critFactor *
+                  (1 + Math.min(100, ch) * factor) *
+                  (1 + amp + (hot > t && ch >= 10 ? lBonus : 0));
+                sum += Math.floor(v * reduction);
+                chain[z] += step;
+                totalLinks += step;
+              }
+              if (k === 17 || k === 18) {
+                bleed[z] = Math.min(99, bleed[z] + hits);
+                end[z] = t + (k === 17 ? 8 : 4);
+                tick[z] = Math.floor(v * (k === 17 ? 1 : 2 / 6.5));
+              }
+              if (k === 19) {
+                bleed[z] = blood[z] = 0;
+              }
+              if (log)
+                cast.detail.push({
+                  cell: loc(cells[z]),
+                  stacks,
+                  reduction,
+                  coefficient,
+                  before,
+                  chain: chain[z],
+                  hot: hot > t && before >= 10,
+                  damage: sum - current,
+                });
+            }
+            if (log) {
+              cast.stacks = stackSum;
+              cast.damage = sum - s0;
+            }
+          }
+          if (log) costs.push(cast);
+          if (o.cut && sum >= o.hp) {
+            kill = t;
+            break;
+          }
+        }
+        if (g === 2) {
+          returns += 25;
+          ready.fill(0);
+        }
+        mana = Math.min(30, mana + returns);
+        let per = 0,
+          after = 0;
+        const oldMask = mountain;
+        if (t === 7 && (!inv || o.forceMountain)) mountain = mountainMask(bleed, end, blood, t + 1);
+        const protectedParts = log ? cells.filter((c, z) => mountain & (1 << z)).map(loc) : null;
+        for (let z = 0; z < count; z++) {
+          let rawTick = (bleed[z] ? tick[z] * bleed[z] : 0) + (blood[z] > t ? 72000 : 0);
+          per += Math.floor(rawTick * partGuard(z, t, oldMask, guard));
+          after += Math.floor(rawTick * partGuard(z, t + 1, mountain, guard));
+          chain[z] = keep[z] > t + 2 ? Math.min(ceil[z], chain[z]) : 0;
+        }
+        let dot = o.dot && !kill ? per : 0;
+        sum += dot;
+        if (sum >= o.hp) kill = t;
+        if (!kill && !half && sum >= o.hp / 2) {
+          half = t;
+          preShield = sum;
+        }
+        const beforeEnemy = sum,
+          life = log ? [] : null;
+        let vulnerable = 0,
+          executed = '',
+          canceled = false;
+        if (!kill && !last) {
+          if (queued === 'C1') {
+            if (!inv) {
+              pressure = t + 1;
+              executed = 'C1';
+            } else canceled = true;
+          }
+          if (queued === 'C2' && !o.mineOnQueue) {
+            closed = t + 1;
+            if (inv) canceled = true;
+            else if (sum * 10 >= o.hp * 7 && !o.onlyOpening) {
+              broken = t + 1;
+              executed = 'C4';
+            } else {
+              mine = t + 1;
+              blocked = mine + 10;
+              executed = 'C2';
+            }
+          }
+          if (queued === 'C4') executed = 'C4';
+          for (let j = 0; j < 2; j++) {
+            const actor = 6 + j,
+              hp0 = hp[j],
+              max = maxhp[j],
+              place = pos[actor];
+            const heal = (idol > t ? (o.heal ?? 2294) : 0) + (healing > t ? 0.25 * max : 0);
+            let incoming = 0;
+            hp[j] = Math.min(max, hp[j] + heal);
+            if (!inv && executed !== 'C4' && hazard(t, place)) {
+              const rawHit = t === 7 ? o.slash : pressure ? 47640 : 23820;
+              const protection = defense > t ? 0.3 : mitigation > t && cover & (1 << actor) ? 0.5 : 1;
+              const absorb =
+                (white & (1 << actor) ? 0.5 * max : 0) +
+                (Math.abs(x(place) - x(pos[2])) + Math.abs(y(place) - y(pos[2])) <= 2 ? ward : 0);
+              incoming = Math.max(0, Math.ceil(rawHit * raw[j] * protection - absorb - 1e-6));
+              hp[j] -= incoming;
+              minLife = Math.min(minLife, hp[j] / max);
+              if (hp[j] <= 0) {
+                death = death || t + 1;
+                vulnerable++;
+              }
+            }
+            if (log) life.push({ actor, hp0, hit: incoming, left: hp[j] });
+            hp[j] = Math.min(max, hp[j] + heal);
+          }
+          if (mine === t + 1) {
+            after = 0;
+            for (let z = 0; z < count; z++)
+              after += Math.floor(
+                ((bleed[z] ? tick[z] * bleed[z] : 0) + (blood[z] > t ? 72000 : 0)) * 0.1
+              );
+          }
+          if (o.dot === 2) {
+            sum += after;
+            dot += after;
+            if (sum >= o.hp) kill = t + 1;
+          }
+          if (!kill && !half && sum >= o.hp / 2) {
+            half = t + 1;
+            preShield = sum;
+          }
+        }
+        if (log)
+          trace.push({
+            t,
+            g,
+            costs,
+            life,
+            protectedParts,
+            queued,
+            executed,
+            canceled,
+            breakActive,
+            pressure,
+            mine,
+            broken,
+            spend: spent,
+            start,
+            burst,
+            returns,
+            end: mana,
+            damage: sum - stageBefore,
+            remaining: Math.max(0, o.hp - sum),
+            sum,
+            dot,
+            guard,
+            links: totalLinks,
+            enemyTick: sum - beforeEnemy,
+            pre: stageBefore,
+            kill,
+          });
+        mana = Math.min(30, mana + 2 * boss.回合回复);
+        if (kill) break;
+      }
+      if (o.requireSummon && !first) return null;
+      return {
+        reserved,
+        pressure,
+        mine,
+        broken,
+        total: sum,
+        kill,
+        over: kill ? sum - o.hp : 0,
+        first,
+        trace,
+        half,
+        death,
+        minLife,
+        preShield,
+        chargeAt,
+        links: totalLinks,
+      };
+    }
+    return evaluate;
+  }
+  function spGuard() {
+    return lookup.魔法匠心.SP;
+  }
+  return {
+    gauge,
+    booking,
+    nextPlayerRound,
+    mountainMask,
+    partGuard,
+    defaults,
+    name,
+    hero,
+    boss,
+    lookup,
+    roles,
+    short,
+    sp,
+    cd,
+    refund,
+    types,
+    cap,
+    code,
+    kind,
+    stage,
+    loc,
+    parse,
+    near,
+    cross,
+    hazard,
+    pose,
+    cells,
+    weak,
+    range,
+    boards,
+    regular,
+    safe,
+    spread,
+    orders,
+    width,
+    compare,
+    createEvaluator,
+  };
+};

@@ -35,7 +35,7 @@ const Tide = (() => {
     shot: '神枪手追加段数',
     finish: '机智恋人三火减冷却',
   };
-  const heroes = ['无', '辉煌武技', '湖畔庇佑', '救赎之击'];
+  const heroes = ['无', '辉煌武技', '湖畔庇佑', '救赎之击', '阿隆戴特的狂潮'];
   const copy = (x) => JSON.parse(JSON.stringify(x));
   const range = (n) => Array.from({ length: n }, (_, i) => i);
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -295,7 +295,7 @@ const Tide = (() => {
       note: text(r.note, 160),
       clear: int(r.clear, 0, 99),
       delta: int(r.delta, -999, 999),
-      hero: int(r.hero, 0, p.mode === 'guild' ? 3 : 0),
+      hero: int(r.hero, 0, p.mode === 'guild' ? heroes.length - 1 : 0),
       scale: number(r.scale, 1000),
       extra: int(r.extra, 0, 1e14),
       actions: array(r.actions, n, n, (a, i) => {
@@ -314,7 +314,7 @@ const Tide = (() => {
 
   function simulate(p) {
     const ready = p.units.map((u) => u.skills.map(() => 1)),
-      heroReady = [0, 0, 0, 0];
+      heroReady = heroes.map(() => 0);
     let effects = [],
       sp = p.initial,
       total = 0,
@@ -361,7 +361,7 @@ const Tide = (() => {
         }
         if (t >= summoned + 6) problems.push('已超过兰斯洛特的三轮行动窗口');
         if (heroReady[r.hero] > t) problems.push(heroes[r.hero] + ' 在 T' + heroReady[r.hero] + ' 恢复');
-        heroReady[r.hero] = t + [0, 2, 8, 8][r.hero];
+        heroReady[r.hero] = t + [0, 2, 8, 8, 2][r.hero];
         if (r.hero === 2) {
           for (const cds of ready) cds.fill(t);
           gain += 25;
