@@ -4,12 +4,12 @@
 <title>潮汐 · 歷代排軸館</title><style>/*CSS*/</style></head>
 <body>
 <header><div class="brand"><svg width="38" height="36" viewBox="0 0 38 36" fill="none" aria-hidden="true"><path d="M2 24C15 23 13 4 28 6c-8 4-5 11 6 10C19 29 13 13 2 24Z" fill="#4fe7cf"/><path d="M2 29c14-13 20 6 34-10C24 41 13 23 2 29Z" fill="#74acff"/></svg><b>潮汐</b><span>歷代排軸館</span></div>
-<div class="tip topinfo">公會聯合戰　/　__BOSS__</div>
-<select aria-label="示範方案" id="showpick"></select><div class="tools"><a href="Tide-Failures.html" style="color:var(--gold)">失敗歷史</a><button data-do="about">收錄說明</button><button data-do="edit" title="匯出可在潮汐自由排軸中匯入的 JSON">匯出排軸</button><button class="solid" data-do="present">示範模式</button></div></header>
-<dialog id="live"><div class="flex"><h2>本期成績</h2><button id="dismiss">關閉 ×</button></div>
+<div class="tip topinfo">公會聯合戰　/　__BOSS__<div id="leader"></div></div><button id="recordFlag"></button>
+<select aria-label="示範方案" id="showpick"></select><div class="tools"><a class="navButton" href="Tide-Failures.html">失敗歷史</a><button data-do="about">收錄說明</button><button data-do="edit" title="匯出可在潮汐自由排軸中匯入的 JSON">匯出排軸</button><button class="solid" data-do="present">示範模式</button></div></header>
+<dialog id="live"><div class="flex"><h2>本期紀錄</h2><button id="liveFlag"></button><button id="dismiss">關閉 ×</button></div>
 <select id="recent" aria-label="選擇本期成績"></select><p id="score"></p>
 <div id="liveTurns" class="tools"></div><div id="liveDetail"></div>
-<button id="retryLive">重播核對</button> <button id="saveLive" class="solid">匯出排軸 JSON</button></dialog>
+<button id="retryLive">重播核對</button> <button id="imageLive">匯出圖片</button> <button id="saveLive" class="solid">匯出排軸 JSON</button></dialog>
 <div id="loading" role="status">正在讀取本機檔案…</div>
 <div id="app" hidden>
 <aside>
@@ -21,7 +21,7 @@
  <div class="asidefoot">↑ ↓ 切換方案　　← → 切換回合</div>
 </aside>
 <main>
-<div class="flex headline"><div><div id="labels"></div><h1 id="name"></h1></div><div class="tools"><button data-do="compare" id="compare">＋ 加入對比</button><button data-do="run" id="run">重新核算</button></div></div>
+<div class="flex headline"><div><div id="labels"></div><h1 id="name"></h1></div><div class="tools"><button data-do="image">匯出圖片</button><button data-do="compare" id="compare">＋ 加入對比</button><button data-do="run" id="run">重新核算</button></div></div>
 <p id="intro"></p><div id="status" role="status"></div>
 <div id="pinned" hidden></div>
 <div class="card summary">

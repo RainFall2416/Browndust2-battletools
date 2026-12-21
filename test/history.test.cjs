@@ -71,6 +71,7 @@ test('late routes distinguish a T13 deficit from the T15 kills', () => {
 test('offline history bundles its sources and permits its exact inline script', () => {
   const html = buildHistory();
   const script = html.match(/<script>([\s\S]+?)<\/script>/)[1];
+  new (require('node:vm').Script)(script);
   const sha = createHash('sha256').update(script).digest('base64');
   assert(html.includes("script-src 'sha256-" + sha + "'"));
   assert(html.includes('MIT License'));
@@ -87,4 +88,20 @@ test('free planner accepts Wave in guild mode and rejects unknown hero actions',
   assert.equal(T.clean(p).rounds[0].hero, 4);
   p.rounds[0].hero = 5;
   assert.throws(() => T.clean(p));
+});
+test('printable archive sheets retain each actor, burst, skill and board cell without inventing legacy gear',()=>{
+  const S=require('../history/sheet.js');
+  for(const [i,r] of records.entries()){
+    const {trace}=H.recalc(r.engine,r.o,r.rows),roles=[...H.roles];
+    if(r.o.slot)roles[r.o.slot]='葛拉娜德';
+    const sheet=S.legacy(H,r,'R'+(i+1),roles,trace,null,'測試首領');
+    assert.equal(sheet.turns.length,trace.length);
+    assert(sheet.units.every(u=>!u.items.length));
+    for(const [j,t] of sheet.turns.entries()){
+      const actors=H.actors(trace[j]);
+      assert.deepEqual(t.actions.map(x=>x[3]),actors.map(a=>H.pos(a.pos)));
+      assert.deepEqual(t.actions.map(x=>x[0]),actors.map(a=>roles[a.a]));
+      assert(t.actions.every(a=>a[1]));
+    }
+  }
 });

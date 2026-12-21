@@ -3,7 +3,8 @@
 const fs=require('node:fs'),path=require('node:path');
 const {isDeepStrictEqual:equal}=require('node:util');
 const {active,home,draft,archived,check,safe,parse,database,transaction,json,hash,catalog}=require('./catalog.cjs');
-const {fields,initial,adapter,trace}=require('./fixed.cjs');
+const {fields,adapter,trace}=require('./fixed.cjs');
+const {neutral}=require('./neutral.cjs');
 const {open,goal,exact,inputKey}=require('./store.cjs');
 const {simulate,replay}=require('./replay.cjs');
 
@@ -34,7 +35,7 @@ function log(db,id,file){
       check(nonempty(item.source),'請記錄實測或資料來源');
       if(kind==='traces'){
         fields(item,['source','seed','turns']);
-        check(Number.isInteger(item.seed)&&item.seed>0&&item.seed<=16&&Array.isArray(item.turns)&&[7,8].includes(item.turns.length)
+        check(Number.isInteger(item.seed)&&item.seed>0&&item.seed<=16&&Array.isArray(item.turns)&&item.turns.length>=1&&item.turns.length<=8
           &&item.turns.every(r=>Array.isArray(r)&&r.length===6&&r.every(v=>Number.isSafeInteger(v)&&v>=0)),'實測需逐輪記錄 6 個數值');
       }else{
         check(nonempty(item.topic,48),'請指定 topic');
@@ -87,17 +88,19 @@ function compile(db,id,file,seal){
   const cat=catalog(version),pinned={catalog:cat.digest};
   const event={boss,skillIds:[],collection:{atk:0,matk:0,hp:0,prop:0,rate:0},fixedId:id};
   try{require('../../src/runtime.cjs').use(cat.load(event))}finally{cat.db.close()}
-  const seeds=initial(spec,id);
+  const seeds=neutral(spec,id);
   event.template=seeds[0];
   const m={id,catalog:version,target,engine:'fixed-v1',rule:'fixed',event,
     benchmark:benchmark===undefined?{ref:'kill',total:boss.hp-1}:{ref:'manual',total:benchmark}};
   const e=adapter(m),known=new Set(),expected=evidence(db,'traces'),missing=[],diff=[],rows=[],predicted=[];
+  const raw=e.T,finish=require('../../history/finish.js');
+  e.T={...raw,simulate:p=>finish(raw.simulate(p),p)};
   const units=event.template.units.map(u=>[u.name]);
   const mismatch=expected.find(x=>x.seed>seeds.length);
   if(mismatch)throw Error('存在未納入的實測軸 F'+mismatch.seed);
   for(const [i,p] of seeds.entries()){
     const seed=i+1,{v,total}=simulate(e,p);
-    check((!v.kill||v.kill===target)&&v.turns.every(t=>t.spent<=t.start&&t.rows.every(r=>r.hp>0&&r.hpAfterHit!==0)),'F'+seed+' 擊殺回合、SP 或生存不符');
+    check((!v.kill||v.kill%2===1&&total>=p.hp)&&v.turns.every(t=>t.spent<=t.start&&t.rows.every(r=>r.hp>0&&r.hpAfterHit!==0)),'F'+seed+' 擊殺回合、SP 或生存不符');
     replay(e,p,v);
     const data=e.encode(p),key=exact(inputKey(data),data.turns);
     check(!known.has(key),'建檔用排軸重複');known.add(key);
@@ -124,7 +127,8 @@ function compile(db,id,file,seal){
   check(ready,'建檔未通過，先用 boss-probe 核對實測、技能假說與逐輪差異');
   return {m,pinned,rows,units};
 }
-function run(cmd,{id,file,topic}){
+function run(cmd,options){
+  const {id,file,topic}=options;
   safe(id);
   if(cmd==='boss-init')return init(id);
   const folder=[draft(id),home('current',id),archived(id)].find(f=>fs.existsSync(path.join(f,'boss.sqlite')));
@@ -137,6 +141,7 @@ function run(cmd,{id,file,topic}){
     check(db.prepare("SELECT 1 FROM sqlite_master WHERE name='evidence'").get(),'此期沒有從零建檔紀錄');
     if(cmd==='boss-gaps')return {season:id,stage:locked?'locked':'research',...summary(db,topic)};
     check(file,'需提供 --file');
+    if(cmd==='boss-team')return require('./team.cjs').team(db,options);
     if(cmd==='boss-log')return log(db,id,file);
     if(cmd==='boss-probe')return compile(db,id,file,false);
     check(cmd==='boss-lock','未知指令');

@@ -23,17 +23,17 @@
     for(const id of ['windPairs','lineupPairs','gearPairs'])$(id).closest('details').hidden=true;
     $('ref').hidden=$('et').hidden=true;
   }
-  const tier = cases.map(c=>fixed?'fixed':c.rule==='carry71' ? T.battle.carryTier(c.p) : c.p.units[0].ref===24 ? 'past24' : 'past23'), labels={...T.battle.tierNames,fixed:'固定劇本'};
+  const tier = cases.map(c=>fixed?'fixed':c.primary!==undefined?'primary':c.rule==='carry71' ? T.battle.carryTier(c.p) : c.p.units[0].ref===24 ? 'past24' : 'past23'), labels={...T.battle.tierNames,fixed:'固定劇本',primary:'單主力 24'};
   const caption=i=>tier[i].startsWith('past')?'先前 · '+cases[i].p.name.split(' · ')[1]:labels[tier[i]];
   function best(target, ref) {
     return cases.reduce((winner, c, i) => {
-      if (c.target !== target || (ref ? tier[i] !== ref : tier[i].startsWith('past'))) return winner;
+      if (c.invalid || c.longer || c.target !== target || (ref ? tier[i] !== ref : tier[i].startsWith('past'))) return winner;
       return winner < 0 || c.total > cases[winner].total ? i : winner;
     }, -1);
   }
   $('picks').innerHTML = [13, 15]
     .flatMap((target) =>
-      (fixed?['fixed']:['standard','weapon','gloves','both','crossWG','crossGW','partial']).map((ref) => {
+      (fixed?['fixed']:['primary','standard','weapon','gloves','both','crossWG','crossGW','partial']).map((ref) => {
         const i = best(target, ref);
         if (i < 0) return '';
         const c = cases[i];
@@ -57,7 +57,7 @@
   const pairs = new Map();
   cases.forEach((c,i) => {
     const u = c.p.units;
-    if (c.rule !== 'carry71' || c.target !== 13 || !c.p.allCrit || u.length !== 8 ||
+    if (c.invalid || c.longer || c.rule !== 'carry71' || c.target !== 13 || !c.p.allCrit || u.length !== 8 ||
       ['芮彼泰雅','海倫娜','黛安娜','黎維塔','克蕾西亞','ET001'].some((name,j)=>u[j].name !== name) ||
       u.slice(6).some(a => a.attribute !== '風')) return;
     const key = u.slice(6).map(a=>a.name).sort().join('/');
@@ -71,7 +71,7 @@
   }));
   const lineups = new Map();
   cases.forEach(({ rule, p, target, total }, i) => {
-    if (rule !== 'carry71' || !p.allCrit ||
+    if (cases[i].invalid||cases[i].longer||rule !== 'carry71' || !p.allCrit ||
         ['芮彼泰雅','海倫娜','黛安娜'].some((name,j) => p.units[j].name !== name) ||
         p.units[6].name !== '涅肯達莉亞' || p.units[7].name !== '達非') return;
     const key = p.units.slice(3,5).map(u => u.name).sort().join('、');
@@ -101,7 +101,7 @@
     return Number(parts.includes('Weapon'))+2*Number(parts.includes('Gloves'));
   }
   cases.forEach(({p,target,note},i)=>{
-    if (fixed||!note?.startsWith('雙風固定排程對照。')) return;
+    if (cases[i].invalid||cases[i].longer||fixed||!note?.startsWith('雙風固定排程對照。')) return;
     const group=gearGroups[target], n=upgraded(p.units[6]), d=upgraded(p.units[7]), key=n*4+d;
     if (!group.has(key)) group.set(key,{n,d});
     group.get(key)[p.allCrit?'full':'normal']=i;
@@ -109,18 +109,18 @@
   const parts=['無','武器','手部','兩件'];
   $('gearPairs').innerHTML=[13,15].map(t=>{
     const rows=gearGroups[t], base=rows.get(0);
-    if (!base) return '';
+    if (!base||base.normal==null||base.full==null) return '';
     const delta=(i,b)=>{
       const diff=cases[i].total-cases[b].total;
       return diff>0?'+'+fmt(diff):fmt(diff);
     };
     return '<h3>T'+t+(t===13?' 總傷':' 溢傷')+'</h3>'+table(
       ['涅肯達莉亞','達非','一般暴擊期望','期望增加量','全暴擊','全暴擊增加量'],
-      [...rows.values()].sort((a,b)=>cases[b.normal].total-cases[a.normal].total).map(({n,d,full,normal})=>
+      [...rows.values()].filter(r=>r.normal!=null&&r.full!=null).sort((a,b)=>cases[b.normal].total-cases[a.normal].total).map(({n,d,full,normal})=>
         row([parts[n],parts[d],resultCell(normal),delta(normal,base.normal),resultCell(full),delta(full,base.full)])));
   }).join('');
   const at = cases.findIndex((c,i)=>caseId(i)===location.hash.slice(1)||location.hash==='#'+c.id);
-  let selected = cases[at] ? at : best(13)>=0 ? best(13) : best(15)>=0 ? best(15) : cases.length-1,
+  let selected = cases[at] ? at : cases.length-1,
     filter = 0,
     turn = 0,
     v;
@@ -135,8 +135,20 @@
       for (const [a,action] of r.actions.entries())
         if (action.id > 0) text.add(c.p.units[a].skills[action.id-1]?.name);
     }
-    return { c,i,words:[...text].join(' ').toLowerCase() };
+    const score=c.p.units.reduce((n,u)=>n+u.equipment.reduce((s,e)=>s+e.ref,0),0);
+    return { c,i,words:[...text].join(' ').toLowerCase(),score };
   });
+  const gapText=c=>c.invalid?'已失效':c.longer?'須縮短回合':fmt(Math.max(0,c.needed-c.total));
+  // Third and fourth fields are the descending and ascending select values.
+  const columns=[
+    ['選擇方案',r=>r.i,'latest',''],
+    ['分數',r=>r.score,'score','scoreAsc'],
+    ['結果',r=>r.c.invalid?null:+!!r.c.kill,'kill','killAsc'],
+    ['我方結算傷害',r=>r.c.total,'total','totalAsc'],
+    ['距目標尚差',r=>r.c.invalid||r.c.longer?null:Math.max(0,r.c.needed-r.c.total),'gapDesc','gap'],
+    ['溢傷',r=>r.c.kill?r.c.total-r.c.p.hp:null,'over','overAsc']
+  ];
+  const order=()=>columns.find(([, ,down,up])=>[down,up].includes($('sort').value));
   function matches() {
     const q = $('query').value.trim().toLowerCase().split(/\s+/);
     const by = $('sort').value;
@@ -146,14 +158,17 @@
       (!$('et').value || c.p.units.length === +$('et').value) &&
       (!$('result').value || Number(!!c.kill) === +$('result').value) &&
       q.every(k=>/^f\d+$/.test(k) ? c.id==='F'+Number(k.slice(1)) : words.includes(k)));
-    if (by === 'latest') results.reverse();
-    if (by === 'total') results.sort((a,b)=>b.c.total-a.c.total);
-    if (by === 'gap') results.sort((a,b)=>(a.c.needed-a.c.total)-(b.c.needed-b.c.total));
+    const [,value,down]=order();
+    results.sort((a,b)=>{
+      const x=value(a),y=value(b);
+      if(x==null||y==null)return Number(x==null)-Number(y==null)||b.i-a.i;
+      return (by===down?y-x:x-y)||b.i-a.i;
+    });
     return results;
   }
   function reset() {
     $('query').value = '';
-    for (const e of $('searches').querySelectorAll('select')) e.value='';
+    for (const e of $('searches').querySelectorAll('select')) e.value=e.id==='sort'?'latest':'';
   }
   function refresh() {
     const rows = matches();
@@ -186,7 +201,11 @@
       return;
     }
     $('cases').innerHTML = table(
-      ['選擇方案', '分數', '結果', '我方結算傷害', '距目標尚差', '溢傷'],
+      columns.map(([title,,down,up],i)=>{
+        const by=$('sort').value,arrow=by===down?'↓':by===up?'↑':'↕';
+        const hint=i===1?'按全隊實際裝備分數合計排序':'按'+title+'排序';
+        return '<button data-sort="'+i+'" title="'+hint+'">'+title+' <span aria-hidden="true">'+arrow+'</span></button>';
+      }),
       visible.map(({c,i}) => row(
               [
                 '<button data-case="' +
@@ -198,9 +217,9 @@
                   c.title +
                   '</button>',
                 caption(i),
-                c.kill ? '擊殺但未破紀錄' : '未擊殺',
+                c.invalid?'已失效':c.kill ? 'T'+c.kill+' 擊殺未破紀錄' : '未擊殺',
                 fmt(c.total),
-                '<span class="gold">' + fmt(c.needed - c.total) + '</span>',
+                '<span class="gold">' + gapText(c) + '</span>',
                 c.kill ? fmt(c.total - c.p.hp) : '—',
               ],
               'data-id="' + i + '" class="' + (i === selected ? 'chosen' : '') + '"'
@@ -209,6 +228,9 @@
     );
     const panel = $('cases').firstElementChild,
       active = panel.querySelector('tr.chosen');
+    const column=order();
+    panel.querySelectorAll('th')[columns.indexOf(column)].setAttribute('aria-sort',
+      $('sort').value===column[2]?'descending':'ascending');
     if (!active) return;
     panel.scrollTop = prior;
     const y = active.offsetTop,
@@ -221,7 +243,7 @@
     for (const b of $('picks').children) b.classList.toggle('chosen', +b.dataset.pick === i);
     const c = cases[i],
       p = T.clean(c.p);
-    v = T.simulate(p);
+    v = tideFinish(T.simulate(p),p);
     if(fixed&&v.kill===c.target&&v.total-v.turns.at(-1).secondTick<p.hp)v.kill=0;
     if (
       (!fixed&&!v.native16) ||
@@ -236,7 +258,7 @@
     const deaths = v.turns.flatMap((t) =>
       (t.arrival ? [...t.rows,t.arrival] : t.rows).filter((x) => !x.hp).map((x) => 'T' + (t.t + 1) + ' ' + p.units[x.i].name + ' 倒下')
     );
-    const gap = Math.ceil((p.hp * 7) / 10) - (v.turns[6].total - v.turns[6].secondTick);
+    const gap = v.turns[6]&&Math.ceil((p.hp * 7) / 10) - (v.turns[6].total - v.turns[6].secondTick);
     const gearBrief = c.rule==='carry71' ? '<p>武器／飾品／手部　'+[6,7].map(index=>{
       const u=p.units[index], scores=['Weapon','Jewelry','Gloves'].map(part=>u.equipment.find(e=>T.battle.items.get(e.id).part===part).ref);
       return u.name+' '+scores.join('／')+'（合計 '+scores.reduce((a,b)=>a+b,0)+' 分）';
@@ -250,7 +272,7 @@
       caseId(i) +
       '　' +
       p.name +
-      '</h2><div class="actions"><button id="retry">重播核對</button><button id="save" class="solid">匯出排軸 JSON</button></div></div>' +
+      '</h2><div class="actions"><button id="retry">重播核對</button><button id="image">匯出圖片</button><button id="save" class="solid">匯出排軸 JSON</button></div></div>' +
       '<p>' +
       c.note +
       '</p><p>' + caption(i) + '　' + (p.allCrit ? '全致命' : '依致命率計算期望值') + '　結算 ' +
@@ -258,16 +280,22 @@
       '　' +
       (c.kill ? '溢傷 ' + fmt(c.total - p.hp) : '首領剩餘 ' + fmt(p.hp - c.total)) +
       '　<span class="gold">距目標尚差 ' +
-      fmt(c.needed - c.total) +
+      gapText(c) +
       '</span>' +
       '</p>' + gearBrief + survival + '<strong id="check">逐輪重播一致</strong>　' +
       (deaths.join('、') || '全員存活') +
-      (!fixed&&c.target === 15
+      (!fixed&&v.turns[6]&&c.target === 15
         ? '　T13 ' + (gap > 0 ? '距破防還差 ' : '超出破防門檻 ') + fmt(Math.abs(gap))
         : '') +
       '<h3>逐輪紀錄</h3>' +
       (c.rule==='carry71' ? '<p>SP 顯示消耗量／回合開始時可用量。上限為 30，當回合回復的 SP 從下一輪起可用。</p>' : '') +
       '<div class="actions" id="rounds"></div>';
+    const flag=document.createElement('button');
+    flag.textContent=c.invalid?'失效 · '+c.reason:'有效';
+    flag.title=c.invalid?'取得取消失效指令':'取得標記失效指令';
+    flag.onclick=()=>window.prompt('在專案根目錄執行後重新整理。可加 --reason "原因"。',
+      'node tools/history.cjs '+(c.invalid?'restore':'invalidate')+' --season '+document.body.dataset.season+' --id '+c.id);
+    $('summary').querySelector('.actions').prepend(flag);
     draw(deaths.length ? v.turns.findIndex((t) => t.arrival?.hp===0 || t.rows.some((x) => !x.hp)) : v.turns.length - 1);
   }
   function draw(j) {
@@ -397,21 +425,29 @@
     const b = e.target.closest('button,tr[data-id]');
     if (!b) return;
     const d = b.dataset;
-    if (b.id === 'clearSearch') {
+    if (d.sort!=null) {
+      const [, ,down,up]=columns[+d.sort],select=$('sort');
+      select.value=select.value===down?up:select.value===up?down:up==='gap'?up:down;
+      refresh();
+      $('cases').firstElementChild.scrollTop=0;
+      $('cases').querySelector('[data-sort="'+d.sort+'"]').focus({preventScroll:true});
+    } else if (b.id === 'clearSearch') {
       reset();
       filter = 0;
-      choose(selected);
+      refresh();
     } else if (d.pick != null) {
       reset();
       filter = cases[+d.pick].target;
       choose(+d.pick);
     } else if (d.filter != null) {
       filter = +d.filter;
-      const suggestion = filter ? best(filter) : selected;
-      if (matches().some(row => row.i === suggestion)) choose(suggestion);
-      else refresh();
+      refresh();
     } else if (d.case != null || d.id != null) choose(Number(d.case ?? d.id));
     else if (d.round != null) draw(+d.round);
+    else if (b.id === 'image') {
+      const c=cases[selected];
+      TideSheet.download(TideSheet.live(T,c,c.p,v));
+    }
     else if (b.id === 'retry') {
       const j = turn;
       choose(selected);

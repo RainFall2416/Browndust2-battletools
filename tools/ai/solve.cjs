@@ -2,21 +2,32 @@
 const {randomUUID}=require('node:crypto');
 const {Worker,isMainThread,workerData,parentPort}=require('node:worker_threads');
 const {hash,json,read,check,transaction}=require('./catalog.cjs');
-const {open,get,engine,insert,inputKey,exact,goal}=require('./store.cjs');
-const {simulate,replay}=require('./replay.cjs');
+const {open,seed:usable,engine,insert,inputKey,exact}=require('./store.cjs');
+const {award,better}=require('./records.cjs');
+const {simulate,replay,screenScore,complete}=require('./replay.cjs');
 
 const strategies=['order','position','skill','burst'];
 const version=hash(read(__filename)+read(require.resolve('./replay.cjs')));
 const chunkSize=512;
 function jobId(ctx,seed,mode,random){
-  return hash([ctx.scope,version,seed.exact,mode,random]).slice(0,24);
+  return hash([ctx.scope,version,seed.exact,mode,random,ctx.db.prepare('SELECT uid FROM replay_flag ORDER BY uid').all()]).slice(0,24);
+}
+// Keep one compact undo list per live batch. The large fingerprint index
+// is written once per proposal, never rewritten just to clear an owner.
+function release(db,owner){
+  const row=db.prepare('SELECT keys FROM pending_batch WHERE owner=?').get(owner);
+  if(!row)return;
+  const undo=db.prepare('DELETE FROM seen WHERE k=?');
+  for(let i=0;i<row.keys.length;i+=32)undo.run(row.keys.subarray(i,i+32));
+  db.prepare('DELETE FROM pending_batch WHERE owner=?').run(owner);
 }
 function claim(db,id,seed,params,budget){
   return transaction(db,()=>{
     // Recover abandoned reservations even if a different seed is resumed first.
+    for(const {owner} of db.prepare('SELECT owner FROM pending_batch WHERE NOT EXISTS(SELECT 1 FROM job WHERE job.owner=pending_batch.owner AND expires>=unixepoch())').all())release(db,owner);
     db.exec('DELETE FROM seen WHERE owner IN (SELECT owner FROM job WHERE expires<unixepoch());'+
       'UPDATE job SET owner=NULL,expires=NULL WHERE expires<unixepoch()');
-    let s={attempted:0,evaluated:0,screened:0,verified:0,best:seed.total,bestId:seed.id,
+    let s={attempted:0,evaluated:0,screened:0,verified:0,best:seed.total,bestKill:seed.kill,bestId:seed.id,
       rng:params.random,stale:0,arms:strategies.map(()=>[0,0])};
     db.prepare('INSERT OR IGNORE INTO job VALUES(?,?,?,NULL,NULL,?)').run(id,seed.id,json(params),json(s));
     const row=db.prepare('SELECT *, expires>=unixepoch() live FROM job WHERE id=?').get(id);
@@ -85,7 +96,7 @@ function rows(k,turns){
     a:a.map((v,i)=>i===8?v>>2:4*k.m.types[i][v>>2]+(v&3))}));
 }
 function run(ctx,e,options){
-  const {db,m}=ctx,{seed:ref,budget,mode,random}=options, seed=get(db,ref);
+  const {db,m}=ctx,{seed:ref,budget,mode,random}=options, seed=usable(db,ref);
   check(seed.rule===m.rule,'新搜尋不允許沿用舊規則 '+ref);
   const {policy}=options;
   const id=jobId(ctx,seed,policy?[mode,policy]:mode,random);
@@ -96,16 +107,17 @@ function run(ctx,e,options){
   const report=status=>({seed:ref,job:id,status,attempted:s.attempted,computed:s.evaluated-before.evaluated,
     duplicates:s.attempted-before.attempted-(s.evaluated-before.evaluated),screened:s.screened-before.screened,
     ...(policy?Object.fromEntries(counters.map(k=>[k,s[k]-before[k]])):{}),
-    best:s.bestId,gap:seed.needed-s.best,won:!!s.won});
+    best:s.bestId,kill:s.bestKill,total:s.best,record:s.record,gap:(s.bestKill&&s.bestKill<seed.target?m.event.boss.hp:seed.needed)-s.best,won:!!s.won});
   if(!owner)return report(state);
-  const pending=db.prepare('INSERT OR IGNORE INTO seen VALUES(?,?)');
+  const pending=db.prepare('INSERT OR IGNORE INTO seen(k) VALUES(?)');
+  const reserve=db.prepare('INSERT INTO pending_batch(owner,keys) VALUES(?,?)');
   const renew=db.prepare('UPDATE job SET expires=unixepoch()+120 WHERE id=? AND owner=?');
   const commit=db.prepare('UPDATE job SET checkpoint=?,expires=unixepoch()+120 WHERE id=? AND owner=?');
-  const finish=db.prepare('UPDATE seen SET owner=NULL WHERE owner=?');
+  const finish=db.prepare('DELETE FROM pending_batch WHERE owner=?');
   try{
     const p=e.validateNew(e.decode(seed.data)), k=e.prepare(p), base=inputKey(seed.data);
     check(exact(base,e.encode(k.restore(k.input)).turns)===seed.exact,'不支援此種子的技能或出手序');
-    const initial=get(db,s.bestId).data.turns;
+    const initial=usable(db,s.bestId).data.turns;
     let anchor=initial;
     const cache=policy&&require('./state.cjs').stateCache(k,p);
     const adaptive=policy&&require('./adaptive.cjs');
@@ -148,9 +160,13 @@ function run(ctx,e,options){
         batch.set(key,{turns,arm,key,source:piece?.source,donor:piece&&pieces.indexOf(piece)});
       }
       // The lease, admission and checkpoint are transactional. Never hold a lock while simulating.
+      const entries=[...batch.values()].map(v=>[v,Buffer.from(v.key,'hex')]);
       const todo=transaction(db,()=>{
         check(renew.run(id,owner).changes===1,'工作租約已轉移');
-        return [...batch.values()].filter(v=>pending.run(Buffer.from(v.key,'hex'),owner).changes);
+        const accepted=[],undo=[];
+        for(const [v,key] of entries)if(pending.run(key).changes){accepted.push(v);undo.push(key)}
+        if(undo.length)reserve.run(owner,Buffer.concat(undo));
+        return accepted;
       });
       s.attempted+=count;
       s.evaluated+=todo.length;
@@ -160,19 +176,17 @@ function run(ctx,e,options){
         const x=rows(k,turns), z=cache?cache.evaluate(x):k.evaluate(x);
         if(source){s.grafts++;s.stats[donor][0]++}
         s.arms[arm][0]++;
-        if(!z||z.invalid||z.debt||z.death||(!e.fixed&&z.openingGauge<1000)||(z.kill&&z.kill!==seed.target))continue;
+        if(!z||z.invalid||z.debt||z.death||(!e.fixed&&z.openingGauge<1000&&!(z.kill&&z.kill<7))||(z.kill&&z.kill%2!==1))continue;
         if(!cache||hits===cache.stats.hits)s.screened++;
         if(source){s.graftValid++;s.stats[donor][1]++}
-        const score=seed.target===13?z.d13:z.total;
+        const score=screenScore(z,seed.target);
         if(score>=s.best*0.98)s.arms[arm][1]++;
-        if(score<=s.best)continue;
+        if(!better(z.kill,score,s.bestKill,s.best))continue;
         const q=e.validateNew(k.restore(x));
         const v=e.T.simulate(q);
-        if((!e.fixed&&!v.native16)||v.errors||v.turns.length!==turns.length||
-          v.turns.some(t=>t.blocked||t.start<t.spent||t.start>30||t.end>30||t.end<0||
-            t.arrival?.hp===0||t.rows.some(r=>!r.hp||r.hpAfterHit===0)))continue;
+        if((!e.fixed&&!v.native16)||!complete(v,turns.length))continue;
         const total=v.total-v.turns.at(-1).secondTick;
-        if(total!==score||total<=s.best||(v.kill&&v.kill!==seed.target))continue;
+        if(total!==score||v.kill!==z.kill||!better(v.kill,total,s.bestKill,s.best))continue;
         const data=e.encode(q);
         check(exact(inputKey(data),data.turns)===key,'重建動作不符');
         const decoded=e.decode(data), checked=simulate(e,decoded);
@@ -181,65 +195,91 @@ function run(ctx,e,options){
         s.verified++;
         s.best=total;
         s.bestId='C'+key.slice(0,20);
-        s.won=v.kill===seed.target&&total>=goal(m,seed.target);
+        s.bestKill=v.kill;
         anchor=turns;
         improvements.push({id:s.bestId,rule:m.rule,tier:seed.tier,target:seed.target,total,needed:seed.needed,kill:v.kill,
-          data,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id,passed:s.won});
+          data,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id});
       }
       if(cache)for(const key of ['hits','blocked','probes'])s[key]=before[key]+cache.stats[key];
       s.stale=improvements.length?0:s.stale+1;
       transaction(db,()=>{
+        for(const result of improvements){
+          insert(db,result);
+          const record=result.kill&&award(db,result.id);
+          if(record){s.won=true;s.record=record}
+        }
         check(commit.run(json(s),id,owner).changes===1,'過期工作不可提交');
-        for(const result of improvements)insert(db,result);
         finish.run(owner);
       });
     }
     return report(s.won?'won':'done');
   }finally{
     transaction(db,()=>{
-      db.prepare('DELETE FROM seen WHERE owner=?').run(owner);
+      release(db,owner);
       db.prepare('UPDATE job SET owner=NULL,expires=NULL WHERE id=? AND owner=?').run(id,owner);
     });
   }
+}
+// Split a hunt budget over independent RNG streams. Plain solve retains
+// one cumulative checkpoint per seed, even when worker counts change.
+function lanes({seeds,random,budget,policies,budgets,workers}){
+  const jobs=seeds.map((seed,i)=>({seed,budget:budgets?.[i]??budget,random,policy:policies?.[i],count:1}));
+  if(policies){
+    for(let n=jobs.length;n<workers;n++){
+      const job=jobs.reduce((a,b)=>a.budget/a.count>=b.budget/b.count?a:b);
+      if(job.budget/(job.count+1)<4096)break;
+      job.count++;
+    }
+  }
+  return jobs.flatMap(({seed,budget,random,policy,count})=>Array.from({length:count},(_,lane)=>({
+    seed,budget:Math.floor(budget/count)+(lane<budget%count?1:0),
+    random:(random+Math.imul(lane,0x9e3779b1))>>>0,
+    policy:count===1?policy:{...policy,offset:(policy.offset+lane)%require('./adaptive.cjs').phases.length,
+      pieces:policy.pieces.filter((_,i)=>i%count===lane)}
+  })));
 }
 async function solve(ctx,options){
   const {seeds,workers,mode,budget,random}=options;
   check(seeds.length>=1&&seeds.length<=16&&new Set(seeds).size===seeds.length,'需 1～16 條不同種子');
   check(['auto',...strategies].includes(mode),'策略錯誤');
   check(Number.isSafeInteger(budget)&&budget>0&&Number.isInteger(random)&&random>=0&&random<=0xffffffff,'請指定正整數 budget 和 uint32 random');
-  check(Number.isInteger(workers)&&workers>=1&&workers<=16,'workers 範圍 1～16');
-  for(const id of seeds)check(get(ctx.db,id).rule===ctx.m.rule,'舊規則僅可重播 '+id);
-  ctx.db.exec('CREATE INDEX IF NOT EXISTS inflight ON seen(owner) WHERE owner IS NOT NULL');
-  const results=[];
+  check(Number.isInteger(workers)&&workers>=1&&workers<=24,'workers 範圍 1～24');
+  for(const id of seeds)check(usable(ctx.db,id).rule===ctx.m.rule,'舊規則僅可重播 '+id);
+  ctx.db.exec('CREATE INDEX IF NOT EXISTS inflight ON seen(owner) WHERE owner IS NOT NULL;'+
+    'CREATE TABLE IF NOT EXISTS pending_batch(owner TEXT PRIMARY KEY,keys BLOB NOT NULL) WITHOUT ROWID');
+  const results=[],jobs=lanes(options);
   let cursor=0;
   async function next(){
-    while(cursor<seeds.length){
-      const index=cursor++,seed=seeds[index];
-      const policy=options.policies?.[index];
+    while(cursor<jobs.length){
+      const {seed,budget,random,policy}=jobs[cursor++];
       const r=await new Promise((resolve,reject)=>{
-        const worker=new Worker(__filename,{workerData:{season:ctx.m.id,scope:ctx.scope,seed,mode,budget:options.budgets?.[index]??budget,random,policy}});
+        const worker=new Worker(__filename,{workerData:{season:ctx.m.id,scope:ctx.scope,seed,mode,budget,random,policy}});
         worker.once('message',value=>value.error?reject(Error(value.error)):resolve(value));
         worker.once('error',reject);
         worker.once('exit',n=>{if(n)reject(Error('worker exit '+n))});
       });
       results.push(r);
-      if(options.policies&&r.won)cursor=seeds.length;
+      if(options.policies&&r.won)cursor=jobs.length;
     }
   }
-  await Promise.all(Array.from({length:Math.min(workers,seeds.length)},next));
+  await Promise.all(Array.from({length:Math.min(workers,jobs.length)},next));
   const sum=key=>results.reduce((a,r)=>a+r[key],0);
-  const ranked=results.sort((a,b)=>a.gap-b.gap||a.seed.localeCompare(b.seed));
+  const ranked=results.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total||a.seed.localeCompare(b.seed));
   if(options.policies)return ranked;
   return {season:ctx.m.id,groups:results.length,computed:sum('computed'),duplicates:sum('duplicates'),
     screened:sum('screened'),busy:results.filter(r=>r.status==='busy').length,
-    cached:results.filter(r=>r.status==='cached').length,wins:results.filter(r=>r.won).map(r=>r.best),
+    cached:results.filter(r=>r.status==='cached').length,wins:results.filter(r=>r.won).map(r=>r.record),
     top:ranked.slice(0,3).map(({seed,best,gap,attempted})=>({seed,best,gap,attempted}))};
 }
 if(!isMainThread){
   try{
     const ctx=open(workerData.season);
-    try{check(!ctx.frozen&&ctx.scope===workerData.scope,'期別已變更');parentPort.postMessage(run(ctx,engine(ctx),workerData))}
+    try{
+      check(!ctx.frozen&&ctx.scope===workerData.scope,'期別已變更');
+      ctx.db.exec('PRAGMA cache_size=-16384; PRAGMA wal_autocheckpoint=8192');
+      parentPort.postMessage(run(ctx,engine(ctx),workerData));
+    }
     finally{ctx.db.close()}
   }catch(e){parentPort.postMessage({error:workerData.seed+' '+e.message})}
 }
-module.exports={solve,rows,mutate};
+module.exports={solve,rows,mutate,lanes};

@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {dataRoot,active,home,archived,draft,local,check,safe,parse,source,json,catalog}=require('./catalog.cjs');
-const {get,lock,engine,goal,open}=require('./store.cjs');
+const {seed:get,lock,engine,goal,open}=require('./store.cjs');
 const {simulate,replay}=require('./replay.cjs');
 function create(ctx,{id,version,boss,benchmark,seeds}){
   check(ctx.m.engine==='water-v1','復刻移植只支援 water-v1，新首領請用 boss-init');
@@ -10,6 +10,7 @@ function create(ctx,{id,version,boss,benchmark,seeds}){
   check(id!==parse(path.join(active,'season.json')).id&&![draft(id),archived(id),home('current',id)].some(f=>fs.existsSync(f)),'期別已存在');
   const m=structuredClone(ctx.m);
   m.id=id;
+  m.refinement='single24';
   m.catalog=version||m.catalog;
   const spec=parse(boss);
   const allowed=['hp','name','weak','body','pressureHP','breakHP','mineDuration','mineGuard','guaranteedCritChain'];
@@ -32,7 +33,13 @@ function create(ctx,{id,version,boss,benchmark,seeds}){
   const rows=seeds.map((ref,i)=>{
     const old=get(ctx.db,ref);
     check(old.rule===m.rule,'不支援舊規則 '+ref);
-    const p=e.validateNew(e.decode(old.data));
+    // Re-evaluate both allocations, never carry an old season's upgrade into this one.
+    const alternatives=[6,7].map(primary=>{
+      const p=e.validateNew(e.decode({...old.data,primary})),v=e.T.simulate(p);
+      return {p,v,total:v.total-v.turns.at(-1).secondTick};
+    }).filter(({p,v})=>v.native16&&require('./replay.cjs').complete(v,p.rounds.length));
+    check(alternatives.length,'兩種基準配裝均未通過 SP、存活及戰鬥核對 '+ref);
+    const {p}=alternatives.sort((a,b)=>(a.v.kill||99)-(b.v.kill||99)||b.total-a.total)[0];
     check(p.hp===b.hp,'首領設定不一致');
     const {v,total}=simulate(e,p);
     replay(e,p,v);
@@ -42,7 +49,7 @@ function create(ctx,{id,version,boss,benchmark,seeds}){
       if(!index.has(key)){index.set(key,units.length);units.push(u)}
       return index.get(key);
     });
-    return json({id:'F'+(i+1),rule:m.rule,tier:e.T.battle.carryTier(p),title:'移植種子 '+ctx.m.id+'/'+ref,
+    return json({id:'F'+(i+1),rule:m.rule,tier:'primary',title:'移植種子 '+ctx.m.id+'/'+ref,
       target:old.target,total,needed:goal(m,old.target),kill:v.kill,damage:v.turns.map(t=>t.roundDamage),data});
   });
   return saveDraft(m,pinned,rows,units);

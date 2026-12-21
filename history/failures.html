@@ -10,6 +10,8 @@ nav,.case-heading{justify-content:space-between}a{color:var(--mint);text-decorat
 h1{margin:18px 0 0}h2{margin:8px 0}h3{margin:14px 0 8px}
 #searches{margin-top:12px;gap:8px}#searches input{flex:2 1 240px;min-width:0}#searches select{flex:1 1 116px}#matchCount{font-variant-numeric:tabular-nums}#cases[hidden],section[hidden]{display:none}
 #picks button{flex:1 1 180px;line-height:1.8;padding:10px}#cases .scroll{max-height:40vh;min-height:180px;position:relative}#cases th{position:sticky;top:0;background:var(--card);z-index:1}#cases button{scroll-margin-top:46px}
+#cases th button{display:block;width:100%;min-height:28px;padding:0;border:0;background:transparent;text-align:inherit;color:inherit;cursor:pointer}
+#cases th button span{color:var(--sub)}#cases th[aria-sort] button,#cases th[aria-sort] span,#cases th button:hover{color:var(--mint)}
 .case-heading .actions{margin:0}#summary p{margin:10px 0;line-height:1.6}section{margin:16px 0;padding:16px;border:1px solid var(--edge);border-radius:14px;background:var(--card)}
 strong{color:var(--mint)}.scroll{overflow:auto}td,th{padding:8px;text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}tr[data-id]{cursor:pointer}
@@ -21,7 +23,7 @@ details{padding:10px 0}summary{cursor:pointer;color:var(--blue)}td button{backgr
 <body>
 <nav><strong>潮汐　／　公會聯合戰 · __BOSS__</strong><div class="actions"><a href="Tide-History.html">歷代排軸館</a><a href="Tide.html">自由排軸</a></div></nav>
 <h1>失敗歷史</h1>
-<p>這裡收錄完整執行、可重播的未達標方案。T13 要在我方回合結束前擊殺。T15 要超越__BASELINE__ 溢傷。末輪不計敵方回合末傷害。</p>
+<p>這裡收錄完整執行、可重播的未達標方案。__BASELINE__優先縮短擊殺回合，同回合需超越現有溢傷。末輪不計敵方回合末傷害。</p>
 <!--STATS-->
 <h3>各組最接近目標的方案</h3>
 <p>純輔助的魔獸裝不限部位，與兩名主力的毒蛇之手均固定 24 分。其餘裝備以 23 分為基準，只有武器與手部可在模擬中升至 24 分。T13 兩位主力均可升滿這三件，T15 每位主力的三件合計最多 71 分。下方依主力升級部位分組，只列新排程。</p>
@@ -41,10 +43,10 @@ details{padding:10px 0}summary{cursor:pointer;color:var(--blue)}td button{backgr
 <div class="actions" id="filters"></div>
 <div class="actions" id="searches">
 <input type="search" id="query" aria-label="搜尋編號、角色、技能或裝備" placeholder="編號、角色、技能或裝備">
-<select id="ref" aria-label="裝備分數"><option value="">全部分數</option><option value="current">新排程</option><option value="archived">先前排程</option><option value="crossWG">涅肯武器、達非手部</option><option value="crossGW">涅肯手部、達非武器</option><option value="partial">個別調整</option><option value="standard">基準 23</option><option value="weapon">武器 24</option><option value="gloves">手部 24</option><option value="both">武器手部 24</option><option value="past23">舊配裝 23</option><option value="past24">舊配裝 24</option></select>
+<select id="ref" aria-label="裝備分數"><option value="">全部分數</option><option value="current">新排程</option><option value="archived">先前排程</option><option value="crossWG">涅肯武器、達非手部</option><option value="crossGW">涅肯手部、達非武器</option><option value="primary">單主力 24</option><option value="partial">個別調整</option><option value="standard">基準 23</option><option value="weapon">武器 24</option><option value="gloves">手部 24</option><option value="both">武器手部 24</option><option value="past23">舊配裝 23</option><option value="past24">舊配裝 24</option></select>
 <select id="et" aria-label="ET 數量"><option value="">全部 ET</option><option value="8">單 ET</option><option value="9">雙 ET</option></select>
 <select id="result" aria-label="擊殺結果"><option value="">全部結果</option><option value="1">已擊殺</option><option value="0">未擊殺</option></select>
-<select id="sort" aria-label="排列順序"><option value="">編號順序</option><option value="latest">最新優先</option><option value="total">傷害最高</option><option value="gap">最接近目標</option></select>
+<select id="sort" aria-label="排列順序"><option value="latest" selected>最新優先</option><option value="">最舊優先</option><option value="total">傷害最高</option><option value="totalAsc">傷害最低</option><option value="gap">最接近目標</option><option value="gapDesc">距目標最遠</option><option value="score">裝備總分最高</option><option value="scoreAsc">裝備總分最低</option><option value="kill">擊殺優先</option><option value="killAsc">未擊殺優先</option><option value="over">溢傷最高</option><option value="overAsc">溢傷最低</option></select>
 <button id="clearSearch">重設</button><small id="matchCount" aria-live="polite"></small></div>
 <section id="cases"></section>
 <section id="summary"></section><section id="round"></section><section id="gear"></section>

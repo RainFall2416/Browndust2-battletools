@@ -12,6 +12,24 @@ node tools/tide.cjs progress
 
 每個種子每 512 次提案或到達上限時寫入檢查點。工作鍵包含期別版本、策略程式、種子內容、模式和亂數流。相同工作由 SQLite 租約保護。不同工作仍以完整配裝、羈絆、技能、站位、出手、爆發、英雄和致命設定比對。相同開場及同傷害都不會直接排除。精確索引隨試算量增加，長時間執行前應確認本機磁碟空間。不要刪除正在使用的 SQLite 檔。
 
+當期首領以我方最早擊殺回合優先，同回合再比溢傷。輸入 `node tools/history.cjs success` 查看 current、byTurn 與失效標記。實際擊殺可以早於排軸長度。只有刷新紀錄才新增 R 號，其餘已驗證的完整重播歸入失敗歷史。詳見[重播、失效與恢復](history/README.md)。
+
+### 配裝與並行搜尋
+
+- 主輸出武器、毒蛇之手、手部為 24 分，盔甲與頭盔 23 分。次輸出五件 23 分，也使用毒蛇之手。輔助的一般裝備 23 分，純輔助的魔獸裝另計。只有極長時間無法挑戰更短回合，且使用者明確同意，才可為該期縮短回合升裝。本期 water-001 的 T13 已獲准，復刻一律重算兩種主副分配，保留合法且較優的一種，查詢用 tier primary。不可自動升裝。
+- 同回合刷溢傷保持等級。solve 和 hunt 固定各自種子等級，mix 換人取 A 的等級。已有完整新紀錄時，等級配置不同的同 T 後續軸不能取代它。舊 R16 僅有面板，無法還原完整等級，保留原基準與既有水王 T15 的分數限制。
+- hunt 可用 `--workers 1` 到 `--workers 24`。4 萬提案以上預設上限 4，較小批次上限 2，受本機可用處理器數限制。每條額外亂數流至少分配 4,096 個提案，所有工作共用總預算、資料庫與去重。普通 solve 仍按每條種子的累計上限續搜。單次提案的指紋只寫一次，未完成的批次有復原清單，程序異常終止後等租約到期由後續工作回收。
+
+### 水王 T15 提高溢傷
+
+`node tools/tide.cjs hunt --target 15 --turn 15 --budget 300000 --workers 4` 會鎖定同一套裝備等級，使用獨立亂數流測試出手、技能、站位和爆發，核算我方 T15 結算。水王當期預設為武器 24 分組，使用該組最優起點的實際等級配置。可指定同分數的種子。gap 以超越開跑時紀錄所需的最低傷害計，over 是最佳擊殺溢傷。已達成較短擊殺時停止 T15 搜尋。多程序同時工作時，以首領庫最後的有效紀錄為準。
+
+### 從不同失敗陣容找突破
+
+`node tools/tide.cjs hunt --groups 3 --budget 30000 --workers 2` 會從當期相同條件的 T13 未擊殺重播按成員分組，包含 challenge 獨有的重播，排除失效與重複輸入。限定 water-v1，預設雙 ET、全致命，配裝依期別決定。單 ET 加 `--et 1`。每批 1～4 組，依各組最高傷害排序。下一批可加 `--offset 3`。搜尋期間名次可能變動。
+
+各組保留最高傷害軸，從前段名次、逐輪強項與抽樣重播挑出 SP 和剩餘血量比例較好的起點。可用 `--turn 11` 加選指定回合。總提案量先均分給各組，再分配給各組起點。跨隊只取相容站位和出手順序。輸出 available 為可選隊數，core 為水王第 4、5 格隊員，count 為該組歷史軸數，tested 含去重與快取命中，best 包含舊起點，gain 比較同組起跑時最高傷害。刷新須完整重播，最優僅限已測範圍。
+
 ### 讓模型決定怎麼組合
 
 ```powershell
@@ -36,6 +54,8 @@ node tools/history.cjs audit --id 批次ID
 不需要上一期資料、舊軸或 T15 成績。先使用 `node tools/tide.cjs boss-init --id 新ID` 建立空白首領庫。使用 `boss-log` 匯入觀測與對照組，`boss-gaps` 查待測項目，`boss-probe` 逐輪比較模型與實測，`boss-lock` 鎖定後再驗證與切換。完整指令與資料格式見[從零建檔](skills/tide-add-boss/references/first-encounter.md)。
 
 建檔時可投入較多推理來選擇實驗、推導機制與核對例外。證據表保留在同一個首領庫，日常搜尋只讀已定版的設定與排軸。啟用後使用 `status` 的 next，再用 `compare`、`mix`、`solve` 或 T13 的 `challenge`。AI 只在需要判斷下一批策略時取得摘要。
+
+未定隊伍時，給 `boss-team` 不含 team 和 seeds 的首領劇本。它會從本期圖鑑選支援的角色與服裝，以基準配裝試組並依存活、SP、連鎖和傷害換人。加 `--from P1` 可比較替代隊。模型挑選候選、核對可用角色與配裝，再用 boss-probe 比較實測。P 號留在研究庫，只有經過實測核對的配置才可鎖定。詳見[適用範圍與驗證](skills/tide-add-boss/references/first-encounter.md)。
 
 `fixed-v1` 使用自由排軸的通用模擬，限單一中性非弱點、固定時序與已驗證的同隊配置。支援站位、出手順序、技能、爆發、受擊、驅散門檻與 SP 變化。若需要血量轉階段、反擊、多部位等其他機制，可先建檔研究，必須擴充並驗證相符的引擎後才可正式排軸。觀測須來自可核對的遊戲資料，程式不登入或操作遊戲。
 
@@ -63,7 +83,7 @@ node tools/history.cjs verify --season water-001 --id R16
 
 ## 玩家離線頁
 
-第一次使用執行 `npm run build` 與 `npm run history:build`。當期 solve、mix、challenge 有新重播時自動更新兩個歷史頁，已開啟的瀏覽器重新整理即可。頁面全程離線，無須伺服器。以下下載連結屬於既有 0.3 發行版。
+第一次使用執行 `npm run build` 與 `npm run history:build`。當期 hunt、solve、mix、challenge 有新重播時自動更新兩個歷史頁，已開啟的瀏覽器重新整理即可。頁面全程離線，無須伺服器。以下下載連結屬於既有 0.3 發行版。
 
 **[下载 0.3 玩家包 ZIP](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide-0.3-Offline.zip)**　·　[只下载自由排轴](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide.html)　·　[只下载历代排轴馆](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide-History.html)　·　[发行说明与源码](https://github.com/accleracter/Browndust2-battletools/releases/tag/v0.3.0)
 

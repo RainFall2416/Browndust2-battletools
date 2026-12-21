@@ -14,21 +14,22 @@ function expand(c,m){
     const e=require('./fixed.cjs').adapter(m);
     const p=e.validateNew(e.decode(c.data));
     const {id,target,total,needed,kill,rule,meta}=c;
-    p.name=('T'+target+' · '+(meta.title||'固定劇本')).slice(0,40);
+    p.name=('T'+(kill||target)+' · '+(meta.title||'固定劇本')).slice(0,40);
     return {id,p,rule,target,total,needed,kill,title:meta.title||p.name,
       note:meta.note||'固定劇本重播',damage:meta.damage};
   }
   const {T}=require('../raid-search.cjs');
-  const p=T.clean(require('../raid-review.cjs').decode(c.data));
+  const raw=require('../raid-review.cjs');
+  const p=T.clean(c.data.primary===undefined?raw.decode(c.data):require('./refinement.cjs').water({...raw,T}).decode(c.data));
   const {id,target,total,needed,kill,rule,meta}=c;
   const {damage}=meta;
   const from=meta.seed||meta.parent;
   const title=meta.title||'本機搜尋 · '+id;
   const note=meta.note||('通過完整重播'+(from?'，起點 '+from:'')+'。');
   const tier=rule==='carry71'?T.battle.carryTier(p):T.battle.raidTier(p);
-  const label=rule==='carry71'||['weapon','gloves','both'].includes(tier)?T.battle.tierNames[tier]:p.units[0].ref+' 分';
-  p.name=('T'+target+' · '+label+' · '+title).slice(0,40);
-  return {p,title,note,target,total,needed,kill,damage,...(rule==='legacy'?{}:{rule}),
+  const label=c.data.primary!==undefined?'單主力 24':rule==='carry71'||['weapon','gloves','both'].includes(tier)?T.battle.tierNames[tier]:p.units[0].ref+' 分';
+  p.name=('T'+(kill||target)+' · '+label+' · '+title).slice(0,40);
+  return {p,title,note,target,total,needed,kill,damage,...(c.data.primary!==undefined?{primary:c.data.primary}:{}),...(rule==='legacy'?{}:{rule}),
     ...(c.data.profile?{profile:c.data.profile}:{}),...(!c.num?{id}:{})};
 }
 // UI labels describe the actual difference, including changes inherited from another plan.
@@ -43,7 +44,7 @@ function forReader(db,c,lookup){
     const a=get(db,parents[0]), turns=[], types=new Set(), captions=[];
     const team=c.data.units.flatMap(([name],i)=>name!==a.data.units[i]?.[0]?[name]:[]);
     if(team.length)types.add('換人');
-    for(const [j,[hero,pos,order,acts]] of c.data.turns.entries()){
+    for(const [j,[hero,pos,order,acts]] of c.data.turns.slice(0,c.kill?(c.kill+1)/2:c.data.turns.length).entries()){
       const [h,p,o,v]=a.data.turns[j], edits=[];
       if(hero!==h)edits.push('英雄');
       if(pos.some((x,i)=>x!==p[i]))edits.push('站位');
@@ -72,23 +73,41 @@ function snapshot({db,m}){
   const failures=[], highlights=[];
   const rows=db.prepare('SELECT r.*,s.num AS serial FROM replay_results r JOIN replay_number s ON s.uid=r.id ORDER BY s.num').all();
   check(rows.length===db.prepare('SELECT count(*) n FROM replay_results').get().n,'流水號對照不完整');
-  const numbers=new Map(rows.map(r=>[r.id,'F'+r.serial]));
+  const numbers=new Map(rows.map(r=>[r.id,r.recordNum?'R'+r.recordNum:'F'+r.serial]));
   const byInput=new Map(rows.map(r=>[r.exact,numbers.get(r.id)]));
   // A challenge improvement has an X replay and a C leaderboard alias. Show it once.
-  const previous=new Map([[15,m.benchmark.total]]);
-  const scores=new Map();
-  for(const r of db.prepare("SELECT id,exact,num,target,total,json_extract(meta,'$.improved') AS improved FROM plan WHERE rule=? ORDER BY rowid").iterate(m.rule)){
+  for(const r of db.prepare("SELECT id,exact FROM plan WHERE num=0").iterate())
     if(!numbers.has(r.id))numbers.set(r.id,byInput.get(r.exact));
-    const best=previous.get(r.target)??0;
-    if(!r.num&&r.improved!==0)scores.set(r.exact,{record:r.total>best,previous:best});
-    previous.set(r.target,Math.max(r.total,best));
-  }
+  const board=require('./records.cjs').standings({db,m});
+  const old=deck(db);
+  const flags=new Map(db.prepare('SELECT uid,reason FROM replay_flag').all().map(f=>[f.uid,f.reason]));
+  old.records.forEach((r,i)=>{
+    const key='R'+(i+1);
+    if(flags.has(key)){r.invalid=true;r.reason=flags.get(key)}
+  });
   for(const r of rows){
     const c=forReader(db,get(db,r.id),ref=>numbers.get(ref)), entry={...expand(c,m),id:c.id};
-    if(!r.won)failures.push(entry);
-    if(r.won||scores.has(r.exact))highlights.push({...entry,won:!!r.won,...scores.get(r.exact)});
+    entry.invalid=!!r.invalid;
+    if(r.invalid)entry.reason=r.reason;
+    if(r.recordNum){
+      highlights.push({...entry,won:!!r.won,previous:r.previous,over:r.total-m.event.boss.hp});
+    }else{
+      const turn=r.kill||r.target;
+      entry.longer=!!board.current&&turn>board.current.turn;
+      const best=board.byTurn.find(b=>b.turn===turn);
+      entry.needed=best?best.total+1:m.event.boss.hp;
+      failures.push(entry);
+    }
   }
-  return {m,...deck(db),failures,highlights};
+  // R16 stores panels only. F32 is the documented comparison, not the
+  // original loadout. Keep it explicitly separate from the replay ledger.
+  let reference;
+  const comparison=m.id==='water-001'&&failures.find(c=>c.id==='F32'&&!c.invalid);
+  if(comparison){
+    const B=require('../raid-search.cjs').T.battle;
+    reference=require('../../history/sheet.js').gear(B,B.snapshot(comparison.p,comparison.p.rounds[0]));
+  }
+  return {m,...old,board,failures,highlights,reference};
 }
 // Fixed F numbers are used by legacy search programs and the original regression fixtures.
 let fixed;

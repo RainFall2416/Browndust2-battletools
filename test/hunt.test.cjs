@@ -21,7 +21,7 @@ test('water state reuse agrees with uncached screening for both ET timelines',()
   let seed=3911;
   const rand=n=>Math.floor(((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)*n);
   const fields=z=>z&&[z.invalid,z.debt,z.death,z.openingGauge,z.kill,z.d13,z.total];
-  for(const ref of ['F680','F711']){
+  for(const ref of ['F680','F711','F501']){
     const c=get(ctx.db,ref),p=e.decode(c.data),k=e.prepare(p),cache=stateCache(k,p);
     for(let i=0;i<6000;i++){
       const turns=structuredClone(c.data.turns);
@@ -70,4 +70,48 @@ test('one shared budget, exact accounting, verified improvements and human numbe
   const auto=run('hunt --budget 2201 --workers 1 --random 7 --turn 11 --et 1');
   assert.equal(auto.computed+auto.duplicates+auto.blocked+auto.hits,2201);
   assert.equal(get(ctx.db,auto.best).data.units.length,8);
+  for(const opt of ['--groups 0','--groups 5','--offset 1','--groups 2 --seeds F680'])
+    assert.throws(()=>run('hunt '+opt));
+  const grouped=run('hunt --groups 3 --budget 3001 --workers 2 --random 54');
+  assert(grouped.available>=3);
+  assert.deepEqual(grouped.groups.map(r=>r.tested),[1001,1000,1000]);
+  const names=id=>get(ctx.db,id).data.units.map(u=>u[0]).sort().join();
+  assert.equal(new Set(grouped.groups.map(g=>names(g.best))).size,3);
+  for(const group of grouped.groups){
+    assert(group.seeds.every(id=>names(id)===names(group.best)));
+    assert(group.gain>=0);
+    verifyPlan(e,get(ctx.db,group.best),ctx.m);
+  }
+  const later=run('hunt --groups 1 --offset 3 --budget 300 --random 55');
+  assert(grouped.groups.every(g=>names(g.best)!==names(later.best)));
+  const undone=Buffer.alloc(32,42);
+  ctx.db.prepare('INSERT INTO seen VALUES(?,NULL)').run(undone);
+  ctx.db.prepare('INSERT INTO pending_batch VALUES(?,?)').run('interrupted',undone);
+  const parallel=run('hunt --seeds F680 --workers 4 --budget 20001 --random 37');
+  assert.equal(parallel.workers,4);
+  assert.equal(parallel.computed+parallel.duplicates+parallel.blocked+parallel.hits,20001);
+  assert.equal(ctx.db.prepare('SELECT count(*) n FROM pending_batch').get().n,0);
+  assert(!ctx.db.prepare('SELECT 1 FROM seen WHERE k=?').get(undone));
+  assert.throws(()=>run('hunt --workers 25 --budget 100'));
+  assert.throws(()=>run('hunt --target 15 --groups 2'));
+  assert.throws(()=>run('hunt --target 15 --seeds F680'));
+  const t15=run('hunt --target 15 --turn 15 --workers 4 --budget 24001 --random 27 --seeds F501,F1052');
+  assert.equal(t15.workers,4);
+  assert.equal(t15.baseline,'R16');
+  assert.equal(t15.computed+t15.duplicates+t15.blocked+t15.hits,24001);
+  const c=get(ctx.db,t15.best);
+  assert.equal(c.target,15);
+  assert.equal(c.total-ctx.m.event.boss.hp,t15.over);
+  assert.equal(ctx.m.benchmark.total+1-c.total,t15.gap);
+  assert.deepEqual(c.data.profile,get(ctx.db,'F501').data.profile);
+  verifyPlan(e,c,ctx.m);
+});
+test('24-way hunt partitions an uneven budget and assigns each fragment once',()=>{
+  const {lanes}=require('../tools/ai/solve.cjs');
+  const pieces=Array.from({length:50},(_,i)=>i);
+  const jobs=lanes({workers:24,seeds:['F680'],policies:[{offset:0,pieces}],random:42,budget:120001});
+  assert.equal(jobs.length,24);
+  assert.equal(jobs.reduce((n,x)=>n+x.budget,0),120001);
+  assert.equal(new Set(jobs.map(x=>x.random)).size,24);
+  assert.deepEqual(jobs.flatMap(x=>x.policy.pieces).sort((a,b)=>a-b),pieces);
 });

@@ -26,7 +26,14 @@ const {dataRoot,transaction}=require('./ai/catalog.cjs');
 const {open,engine}=require('./ai/store.cjs');
 function snapshot(){
   const ctx=open();
-  try{return library.snapshot(ctx)}finally{ctx.db.close()}
+  try{
+    // WAL readers need a single snapshot across the serial map and the
+    // detail queries, including while an unrelated hunt is committing.
+    ctx.db.exec('BEGIN');
+    const view=library.snapshot(ctx);
+    ctx.db.exec('COMMIT');
+    return view;
+  }finally{ctx.db.close()}
 }
 function label(m){
   return m.event.boss.name.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -35,7 +42,7 @@ function offlineCode(name,m){
   if(name!=='src/bookdata.js')return read(name);
   return require('./ai/season.cjs').offline(m).replace(/"pages":\[[^\]]*\]/g,'"pages":[]');
 }
-function buildHistory({m,records,parameters,highlights}=snapshot()) {
+function buildHistory({m,records,parameters,highlights,board,reference}=snapshot()) {
   // Wrap each distinct archived CommonJS module once. Normalize LF before computing the inline hash.
   const paths = [...new Set(Object.values(sources))];
   const init = paths
@@ -59,7 +66,7 @@ function buildHistory({m,records,parameters,highlights}=snapshot()) {
     read('history/data.js'),read('history/core.js'),
     ...(highlights.length?require('./build.cjs').core:['src/battle.js','src/planner.js','src/names.js','src/teams.js'])
        .map(name=>offlineCode(name,m)),
-    read('history/archive.js'),
+    read('history/finish.js'),read('history/sheet.js'),read('history/archive.js'),
   ].join('\n;\n');
   const style = read('history/archive.css');
   if (/<\/(?:script|style)\b/i.test(code + style)) throw Error('Unexpected closing tag');
@@ -67,24 +74,26 @@ function buildHistory({m,records,parameters,highlights}=snapshot()) {
   return read('history/archive.html')
     .replace('/*CSS*/', () => style)
     .replace('__BOSS__',()=>label(m))
-    .replace('__PAYLOAD__', () => JSON.stringify({records,parameters,highlights}).replaceAll('<', '\\u003c'))
+    .replace('__PAYLOAD__', () => JSON.stringify({records,parameters,highlights,board,reference,season:m.id,boss:m.event.boss.name}).replaceAll('<', '\\u003c'))
     .replace("script-src 'unsafe-inline'", () => "script-src 'sha256-" + sha + "'")
     .replace('<!--ARCHIVE_CODE-->', () => '<script>' + code + '</script>')
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->');
 }
-function buildFailures({m,failures}) {
-  const code = [...require('./build.cjs').core,'history/failures.js'].map(name=>offlineCode(name,m)).join('\n;\n');
+function buildFailures({m,failures,board}) {
+  const code = [...require('./build.cjs').core,'history/finish.js','history/sheet.js','history/failures.js'].map(name=>offlineCode(name,m)).join('\n;\n');
   const payload = JSON.stringify(failures).replaceAll('<','\\u003c');
   if (/<\/script\b/i.test(code)) throw Error('Unexpected closing tag in source');
   const html=read('history/failures.html');
-  const prefix=m.benchmark.ref==='R16'?'第 16 套的 ':'本期基準 ';
+  const best=board.current;
   const stats=path.join(dataRoot,'seasons/current/stats.html');
-  return html.replace('<!--STATS-->',()=>fs.existsSync(stats)?read(stats).trim():'')
+  return html.replace('<body>',()=>'<body data-season="'+m.id+'">').replace('<!--STATS-->',()=>fs.existsSync(stats)?read(stats).trim():'')
     .replace(/<p>這裡收錄完整執行.*?<\/p>/,s=>m.engine==='fixed-v1'?
       '<p>固定劇本 · T'+m.target+' 我方回合結束前擊殺'+(m.benchmark.ref==='kill'?'':'並超過 '+m.benchmark.total+' 傷害')+'。末輪不計敵方回合末傷害。</p>':s)
+    .replace(/<p>純輔助的魔獸裝.*?<\/p>/,s=>m.engine==='fixed-v1'?'<p>全程採用建檔時核對的裝備等級。</p>':
+      m.refinement==='single24'?'<p>主輸出武器、毒蛇之手及手部 24 分，其餘一般裝備 23 分，純輔助魔獸裝另計。</p>':s)
     .replace(/<p>技能以 \+5 模擬.*?<\/p>/,s=>m.engine==='fixed-v1'?'':s)
     .replace('__BOSS__',()=>label(m))
-    .replace('__BASELINE__',()=>prefix+(m.benchmark.total-m.event.boss.hp).toLocaleString('zh-TW'))
+    .replace('__BASELINE__',()=>best?'目前最快 T'+best.turn+'，溢傷 '+best.over.toLocaleString('zh-TW')+'。':'本期尚未擊殺。')
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->')
     .replace('/*CSS*/', () => read('history/archive.css'))
     .replace("'__HASH__'", () => "'sha256-"+createHash('sha256').update(code).digest('base64')+"'" )
@@ -113,7 +122,7 @@ function pages(check){
     });
   }finally{ctx.db.close()}
 }
-module.exports = { buildHistory, enginesForNode, readDeck };
+module.exports = { pages, buildHistory, enginesForNode, readDeck };
 if (require.main === module) {
   try { console.log(JSON.stringify(['build','check'].includes(process.argv[2]) ? pages(process.argv[2]==='check') : require('./ai/archive.cjs').main(process.argv.slice(2)))); }
   catch (e) { console.error(JSON.stringify({error:e.message})); process.exitCode=1; }

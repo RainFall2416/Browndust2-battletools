@@ -1,25 +1,40 @@
 # 潮汐 AI 排軸入口
 
-**全新或技能未知的首領**先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `node tools/tide.cjs boss-init --id 新ID` 開始。只在建檔階段讀實測與假說。啟用後回到以下短指令。fixed-v1 使用已驗證隊伍，不套用水王參數或 team 換人。
+**全新或技能未知的首領**先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `node tools/tide.cjs boss-init --id 新ID` 開始。只在建檔階段讀實測與假說。啟用後回到以下短指令。固定單體無弱點、無屬性王可用 `node tools/tide.cjs boss-team --id 新ID --file private/boss-script.json --budget 12`，只給本期模型，省略 team、seeds。依 next 加 `--from P號` 換人，核對 comparison。P 僅供試組，先核對配裝與實測，用 boss-probe 核對後才鎖隊。墨菲亞召喚、自毀、五屬輪替與無屬性多部位王尚未支援，保留研究資料，禁止當成單體或沿用水王。
 
 在專案根目錄用 Node.js 24。先跑 `node tools/tide.cjs status`。當期 carry71 水王 T13 直接用 hunt，其餘依 next 查種子。模型負責提出策略和決定預算。所有組裝、去重、驗證、入庫與離線頁更新交給 CLI。只模擬配裝，不操作遊戲。不要掃描 JSON、HTML、整庫或逐條呼叫。
+
+## 先看最短擊殺回合
+
+- status.current 是有效最佳紀錄。需要歷代各回合最高紀錄才查 `node tools/history.cjs success` 的 byTurn。先縮短實際擊殺回合，再提高該回合溢傷。已有 T13 時不追 T15。target 是排軸長度，kill 才是擊殺回合，僅計至我方結算。提早擊殺直接按實際回合收錄。
+- 當期首殺或嚴格破紀錄才發 R 號。water-001 沿用 R1～R16，新紀錄從 R17 起。只改善起點、同分或較慢的完整重播歸入 F。保留以往有效的破紀錄重播。用 `node tools/history.cjs verify --id R17` 核對，回報實際號碼。
+- 失效資料只供核對，不得作種子或戰績依據。使用者指定後才可 `node tools/history.cjs invalidate --id R17 --reason "實測不符"`，或 `node tools/history.cjs restore --id R17` 取消。可用 F 號。詳見 [歷史操作](history/README.md)。
+
+## 配裝限制
+
+主輸出武器、毒蛇之手、手部 24，甲與頭 23。次輸出五件 23，飾品用毒蛇之手。純輔助魔獸裝另計。只在極長時間無法縮短 T 且使用者明確授權本期時才可升裝，不能以耗時或試算量自動解鎖。water-001 已獲准挑戰 T13，換季不延續。同 T 刷溢傷一律保持原等級，優先用該次破紀錄的 R 號續搜。舊 R16 僅有面板，不能拿對照配裝當原裝。
+
+## 指定水王 T15 刷溢傷
+
+使用者指定 T15 且 status.current 尚未出現更短擊殺時，用 `node tools/tide.cjs hunt --target 15 --turn 15 --budget 300000 --workers 4`。先鎖現行同條件最高軸的裝備等級，只從同等級起點取片段。可加 `--seeds F501,F1052`，只在本期且仍有效時使用。既有的 T13 升裝授權不得拿來刷 T15。over 是該批最佳實際溢傷，gap 是嚴格超越開跑基準還差的傷害，gain 是對該組舊軸的進步。只把有新 R 號且 verify 通過的結果稱為刷新。改變 --turn 11、13 或 15 試探不同回合，省略 random 會開新亂數流。若已縮短到 T13 或更早，停止 T15。
 
 ## 持續挑戰水王 T13
 
 ```powershell
-node tools/tide.cjs hunt --budget 300000 --workers 2
+node tools/tide.cjs hunt --budget 300000
 ```
 
-- 一次給整批總提案數（最少 8 次，最多 200 萬次）。預設雙 ET、武器手部 24、全致命。省略 random 會自動換亂數流。等命令完成，只讀一行摘要，不要輪詢或逐軸查詢。單一模型統籌，平行運算交給本機 workers。
+- 想從失敗資料分隊找突破，加 `--groups 3`。按不同陣容均分預算，讀 groups 的 best、gap、gain、tested。用 `--offset 3` 取下一批，直到 available。按現有最高傷害排序，成績變動會改變順位。只選有效未擊殺軸，不與 seeds 並用。
+- 一次給整批總提案數（最少 8 次，最多 200 萬次）。預設雙 ET、全致命。water-001 取雙主力升裝，復刻用單主力 24。總提案達 4 萬預設最多 4 個 workers，小批最多 2 個。省略 random 會自動換亂數流。等命令完成，只讀一行摘要，不要輪詢或逐軸查詢。單一模型統籌，平行運算交給本機 workers。
 - 自動從當期重播取最高傷害、SP 餘裕與各輪強項，選最多四個起點。交叉取用 1～3 輪片段，依通過快篩的比例調整採樣。每個起點連續 8 批（每批 512 次）未刷新就輪換局部調整、片段重組、爆發轉移與大幅變動。改善後回到原策略。
 - 有具體假設才加 `--turn 11` 偏重 T11，或 `--seeds F680,F1002` 指定最多 8 條起點，仍會從當期選取片段。單 ET 另跑 `--et 1`。連續兩輪 gain 為零，優先換關鍵回合、ET 或不同隊伍，再考慮手動 mix。F 號僅示範，跨期勿沿用。
 - computed 是實際整軸快算，duplicates 是同輸入，hits 是同戰況快算重用，blocked 是已證實不合法的前段，probes 是額外前段檢查。merged 是選種時合併數。switches 是轉向次數，grafts、graftValid 是片段提案與通過快篩數。screened 是實算通過快篩數。皆不代表擊殺。
-- verified 是刷新起點且重播相符的新增數。changed 是其中一組起點與新 F 號，有需要才 compare。best 包含起點，gap 是差額，gain 是相對開跑前同條件最高分的提升。只有 won 為真才用 `node tools/history.cjs verify --id F號` 確認後回報擊殺並停止。持續任務未達標就根據摘要開下一批。
+- verified 是刷新起點且重播相符的新增數。changed 是其中一組起點與新編號，有需要才 compare。best 包含起點，gap 是差額，gain 是相對開跑前同條件最高分的提升。won 為真時以 record 指向的 R 號核對，並確認符合本次目標。持續任務未達標就根據摘要開下一批。
 - 快算重用限同一套配裝與登場時機，保留 SP、冷卻、生命、護盾、增益與首領狀態差異。只認完整模擬與重播。嚴格逐輪取新軸請用下方 challenge。
 
 ## 用最少指令驗證推想
 
-對玩家回報當期 F 流水號和簡介，內部 UID 用 `node tools/history.cjs number --id UID` 轉換。F 號可用於 turn、verify、export 和種子查詢。
+對玩家回報當期 R 或 F 流水號和簡介，內部 UID 用 `node tools/history.cjs number --id UID` 轉換。F 號可用於 turn、verify、export 和種子查詢。
 
 以下 ID 僅示範 water-001，實際換成本期查到的 ID。A、B 須同目標、ET 數、致命模式及當期規則。已有策略就直接 mix。
 
@@ -40,6 +55,6 @@ node tools/tide.cjs challenge --target 13 --rounds 30 --budget 2500 --random 122
 node tools/history.cjs audit --id 批次ID
 ```
 
-每輪取一條新軸。重送自動換亂數流。只可稱「可查紀錄內未見」，私人指紋不隨 Git 移轉。T13 我方結束前擊殺，T15 需擊殺且超過當期基準。重播、種子提升、當期新高與達標分開說明。
+每輪取一條新軸。重送自動換亂數流。只可稱「可查紀錄內未見」，私人指紋不隨 Git 移轉。以 records 的 R 號判斷新增紀錄，kills 也包含未刷新的擊殺。重播、種子提升、當期新高與達標分開說明。
 
 達標用 `node tools/history.cjs verify --id ID`。按需查 success、failures、export 或 `node tools/tide.cjs turn --id ID --turn 13`。僅回報條件、結果、ID、差額和驗證。查歷史只用首領庫，可加 `--season 期別`。不讀舊 JSON。換季先讀 [tide-add-boss](skills/tide-add-boss/SKILL.md)，本機封存與 HTML 不上傳。

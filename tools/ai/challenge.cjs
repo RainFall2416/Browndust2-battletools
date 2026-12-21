@@ -2,7 +2,7 @@
 // Strict novelty mode: do not place non-improving test plans on the main leaderboard.
 const {randomUUID}=require('node:crypto');
 const {hash,json,check,transaction}=require('./catalog.cjs');
-const {get,best,engine,insert,exact,inputKey,deck}=require('./store.cjs');
+const {seed:get,best,engine,insert,exact,inputKey,deck}=require('./store.cjs');
 const {mutate,rows}=require('./solve.cjs');
 // Compare the T13 prefix even for longer plans. Ignore gear, crit mode and unspawned ET.
 function signature(p){
@@ -10,7 +10,7 @@ function signature(p){
     .filter(i=>(p.units[i].join??1)<=j*2+1)
     .map(i=>[p.units[i].name,r.pos[i],r.actions[i].id,r.actions[i].b??0])]));
 }
-const {replay,verifyPlan}=require('./replay.cjs');
+const {replay,verifyPlan,screenScore,complete}=require('./replay.cjs');
 
 function structure(turns){
   return hash(turns.slice(0,7).map(([h,pos,order])=>[h,order.filter(i=>i!==8).map(i=>[i,pos[i]])]));
@@ -45,7 +45,7 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
   const {db,m}=ctx;
   setup(db);
   const fixed=m.engine==='fixed-v1';
-  seeds??=best(db,m,{target:13,tier:fixed?'fixed':'both',et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
+  seeds??=best(db,m,{target:13,tier:fixed?'fixed':require('./refinement.cjs').tier(m),et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
   check(seeds.length>0&&new Set(seeds).size===seeds.length&&seeds.length<=16,'需 1～16 個不同種子');
   const e=engine(ctx), {history,layouts}=known(ctx,e);
   const pool=seeds.map(id=>{
@@ -94,17 +94,16 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
       for(const x of work){
         const z=k.evaluate(rows(k,x.turns));
         computed++;
-        if(!z||z.invalid||z.death||z.debt||(!e.fixed&&z.openingGauge<1000)||z.kill&&z.kill!==13)continue;
+        if(!z||z.invalid||z.death||z.debt||(!e.fixed&&z.openingGauge<1000&&!(z.kill&&z.kill<7))||z.kill&&z.kill%2!==1)continue;
         screened++;
-        list.push({...x,score:z.d13});
+        list.push({...x,kill:z.kill,score:screenScore(z,13)});
       }
     }
-    list.sort((a,b)=>b.score-a.score);
+    list.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.score-a.score);
     let picked;
     for(const x of list){
       const q=e.validateNew(k.restore(rows(k,x.turns))),v=e.T.simulate(q);
-      if((!e.fixed&&!v.native16)||v.errors||v.turns.length!==7||v.kill&&v.kill!==13||
-        v.turns.some(t=>t.blocked||t.start<t.spent||t.start>30||t.end<0||t.end>30||t.arrival?.hp===0||t.rows.some(r=>!r.hp||r.hpAfterHit===0)))continue;
+      if((!e.fixed&&!v.native16)||!complete(v,7)||x.kill!==v.kill)continue;
       const total=v.total-v.turns.at(-1).secondTick;
       if(total!==x.score)continue;
       const data=e.encode(q);
@@ -123,11 +122,12 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
         insert(db,{...rest,id:'C'+key.slice(0,20),batch});
       }
     });
+    picked.record=require('./records.cjs').award(db,picked.id);
     results.push(picked);
   }
-  const top=results.sort((a,b)=>b.total-a.total)[0];
+  const top=results.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total)[0];
   return {batch,target,rounds,computed,excluded:budget*rounds-computed,screened,
-    kills:results.filter(r=>r.kill===13).length,best:top.id,total:top.total,gap:top.needed-top.total};
+    kills:results.filter(r=>r.kill).length,records:results.flatMap(r=>r.record?[r.record]:[]),best:top.record||top.id,total:top.total,gap:top.needed-top.total};
 }
 function audit(ctx,batch){
   check(batch,'需要 --id 批次編號');
@@ -149,14 +149,14 @@ function audit(ctx,batch){
     const {p,v}=verifyPlan(e,{...r,meta:{damage:r.damage}},m);
     const key=signature(p), first=entry.get(key);
     check((r.rounds??rows.length)===rows.length&&round===distinct.size+1,'批次不完整');
-    check(r.target===13&&r.rule===m.rule&&v.turns.length===7&&[0,13].includes(v.kill),'非 T13 方案');
+    check(r.target===13&&r.rule===m.rule&&complete(v,7)&&(!v.kill||v.kill<=13&&v.kill%2===1),'非 T13 方案');
     check(!archived.has(key)&&!old.get(key)&&checked.get(Buffer.from(r.exact,'hex')),'未通過歷史比對 '+r.id);
     const layout=structure(r.data.turns);
     check(!layouts.has(layout),'同批站位和順序重複');
     layouts.add(layout);
     check(key===r.route&&!distinct.has(key)&&first?.batch===batch&&first.round===round,'重複路線 '+r.id);
     distinct.add(key);
-    if(v.kill===13)kills++;
+    if(v.kill)kills++;
   }
   return {batch,target:13,distinct:distinct.size,replayed:rows.length,kills};
 }

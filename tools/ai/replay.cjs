@@ -4,7 +4,7 @@ const {check,json}=require('./catalog.cjs');
 const {exact,inputKey,goal}=require('./store.cjs');
 function simulate(e,p){
   const v=e.T.simulate(p);
-  check((e.fixed||v.native16)&&!v.errors&&v.turns.length===p.rounds.length&&!v.turns.some(t=>t.blocked),'未通過模擬引擎');
+  check((e.fixed||v.native16)&&!v.errors&&v.turns.length===(v.kill?(v.kill+1)/2:p.rounds.length)&&!v.turns.some(t=>t.blocked),'未通過模擬引擎');
   return {v,total:v.total-v.turns.at(-1).secondTick};
 }
 function replay(e,p,v){
@@ -25,4 +25,12 @@ function verifyPlan(e,c,m){
     && equal(v.turns.map(t=>t.roundDamage),c.meta.damage),'逐輪或結算不符');
   return {p,v,saved:replay(e,p,v)};
 }
-module.exports={simulate,replay,verifyPlan};
+function screenScore(z,target){
+  return z.kill&&z.kill<target?z.total:target===13?z.d13:z.total;
+}
+function complete(v,n){
+  return !v.errors&&v.turns.length===(v.kill?(v.kill+1)/2:n)&&v.turns.every(t=>!t.blocked&&
+    t.start>=t.spent&&t.start<=30&&t.end<=30&&t.end>=0&&t.arrival?.hp!==0&&
+    t.rows.every(r=>r.hp&&r.hpAfterHit!==0));
+}
+module.exports={simulate,replay,verifyPlan,screenScore,complete};

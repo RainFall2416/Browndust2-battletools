@@ -1,7 +1,9 @@
 'use strict';
 // AI supplies the intent. The engine owns roster copying, validation and replay.
 const {check,transaction,json}=require('./catalog.cjs');
-const {engine,get,insert,inputKey,exact,goal}=require('./store.cjs');
+const {award}=require('./records.cjs');
+const {screenScore}=require('./replay.cjs');
+const {engine,seed:get,insert,inputKey,exact,goal}=require('./store.cjs');
 const {replay}=require('./replay.cjs');
 const fields=['hero','position','order','skills'];
 function parents(ctx,seeds){
@@ -17,7 +19,7 @@ function compare(ctx,{seeds}){
   const [x,y]=[a,b].map(r=>e.T.simulate(e.decode(r.data)).turns);
   const slots=a.data.units.flatMap(([name],i)=>name===b.data.units[i][0]?[]:[[i+1,name,b.data.units[i][0]]]);
   return {seeds,target:a.target,total:[a.total,b.total],slots,
-    turns:a.data.turns.map((t,j)=>[2*j+1,a.meta.damage[j],b.meta.damage[j]-a.meta.damage[j],
+    turns:a.data.turns.slice(0,Math.min(x.length,y.length)).map((t,j)=>[2*j+1,a.meta.damage[j],b.meta.damage[j]-a.meta.damage[j],
       x[j].start-x[j].spent,y[j].start-y[j].spent,fields.filter((_,i)=>json(t[i])!==json(b.data.turns[j][i])).join('+')])};
 }
 function strategies(a,b){
@@ -34,7 +36,7 @@ function compose(a,b,spec){
   const d=structuredClone(a.data),src=b.data;
   check(spec.length<=240,'組合指令太長');
   const parts=spec.split(',');
-  // Roster transfers include the selected slot's bond, equipment, upgrades and all actions.
+  // Roster transfers include the selected slot's bond, equipment and all actions.
   for(const part of parts.filter(s=>s.startsWith('team:'))){
     check(a.rule!=='fixed','固定劇本使用已驗證的隊員');
     const slots=part.slice(5).split('+').map(Number);
@@ -48,14 +50,8 @@ function compose(a,b,spec){
         if(i===2&&d.units.length===9)t[3][8]=src.turns[j][3][8];
       });
     }
-    const raised=(u,key,i)=>u.profile?.[key]===24||Array.isArray(u.profile?.[key])&&u.profile[key].includes(i);
-    const profile={};
-    for(const key of ['weapon','gloves']){
-      const above=[0,1,2,3,4,6,7].filter(i=>raised(chosen.has(i)?src:d,key,i));
-      if(above.length)profile[key]=above;
-    }
-    delete d.profile;
-    if(Object.keys(profile).length)d.profile=profile;
+    // Copy the items, never import a different refinement level from B.
+    // In particular a request for higher overkill cannot raise a slot.
   }
   check(new Set(d.units.map(u=>u[0])).size===d.units.length,'隊員重複');
   for(const part of parts.filter(s=>!s.startsWith('team:'))){
@@ -78,16 +74,16 @@ function evaluate(e,p,target){
   if(!z||z.invalid)return '技能、冷卻或召喚時機';
   if(z.debt)return 'SP 不足';
   if(z.death)return '隊員陣亡';
-  if(!e.fixed&&z.openingGauge<1000)return '英雄充能不足';
+  if(!e.fixed&&z.openingGauge<1000&&!(z.kill&&z.kill<7))return '英雄充能不足';
   const v=e.T.simulate(p);
-  if((!e.fixed&&!v.native16)||v.errors||v.turns.length!==p.rounds.length)return '未通過完整模擬';
-  if(v.kill&&v.kill!==target)return '擊殺回合不同';
+  if((!e.fixed&&!v.native16)||v.errors||v.turns.length!==(v.kill?(v.kill+1)/2:p.rounds.length))return '未通過完整模擬';
+  if(v.kill&&v.kill%2!==1)return '敵方回合擊殺';
   for(const t of v.turns){
     if(t.blocked||t.start<t.spent||t.start>30||t.end>30||t.end<0)return 'T'+t.t+' 行動或 SP 不符';
     if(t.arrival?.hp===0||t.rows.some(r=>!r.hp||r.hpAfterHit===0))return 'T'+t.t+' 陣亡';
   }
   const total=v.total-v.turns.at(-1).secondTick;
-  check(total===(target===13?z.d13:z.total),'快算與結算不符');
+  check(total===screenScore(z,target),'快算與結算不符');
   replay(e,p,v);
   return {total,kill:v.kill,damage:v.turns.map(t=>t.roundDamage)};
 }
@@ -125,12 +121,13 @@ function mix(ctx,{seeds,take}){
       }
       const id='M'+key.slice(0,20),needed=goal(m,target);
       const gain=scored.total-Math.max(a.total,b.total);
-      insert(db,{id,data,target,needed,rule:m.rule,tier:e.fixed?'fixed':e.T.battle.carryTier(p),...scored,
+      insert(db,{id,data,target,needed,rule:m.rule,tier:e.fixed?'fixed':data.primary!==undefined?'primary':e.T.battle.carryTier(p),...scored,
         parents:seeds,take:spec,improved:gain>0,note:seeds.join(' + ')+'　採用 B 的 '+spec});
-      results.push({id,take:spec,total:scored.total,gain,gap:needed-scored.total,won:scored.kill===target&&scored.total>=needed});
+      const record=award(db,id);
+      results.push({id,take:spec,total:scored.total,gain,gap:needed-scored.total,kill:scored.kill,record,won:!!record});
     });
   }
-  results.sort((x,y)=>+y.won-+x.won||y.total-x.total);
+  results.sort((x,y)=>(x.kill||99)-(y.kill||99)||y.total-x.total);
   return {target,tried:specs.length,duplicates,prior,verified:results.length,
     rejected:Object.fromEntries([...rejected].sort((a,b)=>b[1]-a[1]).slice(0,3)),top:results.slice(0,3)};
 }

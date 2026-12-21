@@ -1,28 +1,40 @@
 'use strict';
 const {randomInt}=require('node:crypto');
 const {check,hash,read}=require('./catalog.cjs');
-const {get,engine}=require('./store.cjs');
+const {get,engine,seed}=require('./store.cjs');
 const {observe,fragments,phases}=require('./adaptive.cjs');
 const {solve}=require('./solve.cjs');
 const version=hash(['./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
 
-function pool(ctx,et,stream,requested,focus){
+function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
   const {db,m}=ctx;
-  const fits=c=>c.rule===m.rule&&c.tier==='both'&&c.target===13&&c.data.allCrit!==false&&
+  const tier=m.refinement==='single24'?'primary':target===15?'weapon':'both';
+  const fits=c=>c.rule===m.rule&&c.tier===tier&&c.target===target&&c.data.allCrit!==false&&
     c.data.units.length===7+et;
-  const input=requested.map(id=>get(db,id));
-  check(input.every(fits),'請選當期 T13 同 ET、武器手部 24、全致命的軸');
+  const input=requested.map(id=>seed(db,id));
+  check(input.every(fits),'請選當期 T'+target+' 同 ET、本期預設配裝、全致命的軸');
   check(new Set(input.map(c=>c.exact)).size===input.length,'種子重複');
-  const candidates=db.prepare(`SELECT id,total,json_extract(meta,'$.damage') damage FROM plan
-    WHERE rule=? AND target=13 AND tier='both' AND et=? AND crit=1 ORDER BY total DESC,rowid`)
-    .all(m.rule,et).map(r=>({...r,damage:JSON.parse(r.damage)}));
+  let candidates=db.prepare(`SELECT id,total,kill,exact,json_extract(meta,'$.damage') damage,
+    CASE WHEN ? THEN json_extract(data,'$.units') END units FROM plan
+    WHERE rule=? AND target=? AND tier=? AND et=? AND crit=1 AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY total DESC,rowid`)
+    .all(groups||0,m.rule,target,tier,et).map(r=>({...r,damage:JSON.parse(r.damage)}));
   // Include challenge-only replays even when they never entered the leaderboard.
-  for(const {record} of db.prepare('SELECT record FROM trials_t13').iterate()){
+  if(target===13)for(const {record} of db.prepare("SELECT record FROM trials_t13 WHERE json_extract(record,'$.exact') NOT IN (SELECT exact FROM excluded_input)").iterate()){
     const c=JSON.parse(record);
-    if(fits(c))candidates.push({id:c.id,total:c.total,damage:c.damage});
+    if(fits(c))candidates.push({id:c.id,total:c.total,kill:c.kill,damage:c.damage,exact:c.exact,units:groups&&JSON.stringify(c.data.units)});
   }
   check(candidates.length,'本期無可用種子');
-  candidates.sort((a,b)=>b.total-a.total);
+  candidates.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total);
+  if(target===15){
+    const grades=db.prepare('SELECT grades FROM replay_grades WHERE id=?');
+    const key=id=>grades.get(id)?.grades;
+    const bound=record?.turn===15&&record.id!==m.benchmark.ref?get(db,record.id).id:null;
+    const lock=key(bound||input[0]?.id||candidates[0].id);
+    check(input.every(c=>key(c.id)===lock),'T15 同回合刷溢傷須固定裝備分數');
+    candidates=candidates.filter(c=>key(c.id)===lock);
+    check(candidates.length,'查無相同裝備分數的 T15 起點');
+  }
+  if(groups)return grouped(ctx,candidates,groups,offset,focus,stream);
   const leader=candidates[0];
   const selected=new Set([...input.map(c=>c.id),leader.id]);
   const sample=(list,n)=>{
@@ -31,8 +43,9 @@ function pool(ctx,et,stream,requested,focus){
   sample(candidates.filter(c=>c.total===leader.total),8);
   sample(candidates.slice(0,150),6);
   sample(candidates,6);
-  for(let j=0;j<7;j++){
-    const byDamage=candidates.slice().sort((a,b)=>b.damage[j]-a.damage[j]);
+  const length=(target+1)/2;
+  for(let j=0;j<length;j++){
+    const byDamage=candidates.slice().sort((a,b)=>(b.damage[j]??0)-(a.damage[j]??0));
     selected.add(byDamage[0].id);
     sample(byDamage.slice(0,16),j===focus?5:1);
   }
@@ -48,39 +61,95 @@ function pool(ctx,et,stream,requested,focus){
   if(requested.length){
     for(const c of choices)if(input.some(x=>x.id===c.id))add(c);
   }else{
-    add(sorted(c=>c.total)[0]);
-    add(sorted(c=>c.total+Math.min(c.sp[6],3)*1e8)[0]);
-    const j=focus??stream%7;
-    add(sorted(c=>c.damage[j])[0]);
+    add(choices[0]);
+    add(sorted(c=>c.total+Math.min(c.sp.at(-1),3)*1e8)[0]);
+    const j=focus??stream%length;
+    add(sorted(c=>c.damage[j]??0)[0]);
     // Rotate the fourth slot through other neighborhoods even on a long plateau.
     for(let i=0;i<choices.length&&anchors.length<4;i++)add(choices[(i+stream)%choices.length]);
   }
   return {choices,anchors,leader,merged:selected.size-states.size};
 }
+// Keep different rosters in separate competitions. Sample only a few
+// replays per roster for SP and survival, keeping the damage leader unconditionally.
+function grouped(ctx,candidates,count,offset,focus,stream){
+  const byTeam=new Map(),seen=new Set();
+  for(const c of candidates){
+    if(c.kill||seen.has(c.exact))continue;
+    seen.add(c.exact);
+    const names=JSON.parse(c.units).map(u=>u[0]);
+    const key=JSON.stringify(names.slice().sort());
+    if(!byTeam.has(key))byTeam.set(key,{names,rows:[]});
+    byTeam.get(key).rows.push(c);
+  }
+  const teams=[...byTeam.values()].slice(offset,offset+count);
+  check(teams.length,'此範圍無符合條件的未擊殺陣容');
+  const choices=[],anchors=[],e=engine(ctx);
+  let merged=0;
+  for(const team of teams){
+    const {rows}=team,sample=new Set(rows.slice(0,3));
+    for(let j=0;j<7;j++)sample.add(rows.reduce((a,b)=>a.damage[j]>=b.damage[j]?a:b));
+    for(let i=0;i<4;i++)sample.add(rows[(i+stream)%rows.length]);
+    const unique=new Map();
+    for(const r of sample){
+      const c=observe(e,get(ctx.db,r.id));
+      if(!unique.has(c.state))unique.set(c.state,c);
+      else merged++;
+    }
+    const list=[...unique.values()];
+    choices.push(...list);
+    const best=score=>list.reduce((a,b)=>score(a)>=score(b)?a:b);
+    const selected=new Set([list[0],best(c=>Math.min(...c.sp)),best(c=>c.life)]);
+    if(focus!==undefined)selected.add(best(c=>c.damage[focus]));
+    team.seeds=[...selected];
+    anchors.push(...team.seeds);
+  }
+  return {choices,anchors,leader:teams[0].rows[0],merged,teams,available:byTeam.size};
+}
+function split(n,total){
+  return Array.from({length:n},(_,i)=>Math.floor(total/n)+(i<total%n?1:0));
+}
 async function hunt(ctx,o){
-  const {budget=300000,workers=2,et=2,seeds=[],random=randomInt(0x100000000)}=o;
+  const {target=13,budget=300000,workers=Math.min(require('node:os').availableParallelism(),budget>=40000?4:2),et=2,seeds=[],random=randomInt(0x100000000)}=o;
   check(ctx.m.engine==='water-v1','hunt 目前限定 water-v1');
+  check(target===13||target===15,'hunt 支援 T13、T15');
+  const record=require('./records.cjs').standings(ctx).current;
+  check(target!==15||!record||record.turn>=15,'已取得較短回合，停止搜尋 T15 溢傷');
+  check(target===13||o.groups===undefined,'失敗分組僅適用 T13');
   check(et===1||et===2,'ET 只可為 1 或 2');
   check(budget>=8&&budget<=2000000&&seeds.length<=8,'總提案 8～2000000，最多 8 條種子');
-  check(o.turn===undefined||o.turn%2===1&&o.turn<=13,'請選 T1～T13 的奇數回合');
+  check(o.turn===undefined||o.turn%2===1&&o.turn<=target,'請選目標內的奇數回合');
   const focus=o.turn===undefined?undefined:o.turn>>1;
-  const {choices,anchors,leader,merged}=pool(ctx,et,random,seeds,focus);
+  check(o.groups===undefined?o.offset===undefined:!seeds.length&&o.groups>=1&&o.groups<=4,
+    'groups 只可為 1～4，不可與 seeds 並用，offset 需配合 groups');
+  const {choices,anchors,leader,merged,teams,available}=pool(ctx,et,random,seeds,focus,o.groups,o.offset,target,record);
   const {db}=ctx;
   const label=id=>require('./archive.cjs').number(db,get(db,id));
-  const gap=ctx.m.event.boss.hp-leader.total;
-  if(gap<=0&&get(db,leader.id).kill===13)return {best:label(leader.id),gap,won:true,computed:0};
+  const hp=ctx.m.event.boss.hp;
+  const goal=target===15&&record?record.total+1:hp;
+
   const policies=anchors.map((a,i)=>({version,focus,offset:(random+i)%phases.length,
     pieces:fragments(a,choices,focus)}));
-  const budgets=anchors.map((_,i)=>Math.floor(budget/anchors.length)+(i<budget%anchors.length?1:0));
+  const budgets=teams?split(teams.length,budget).flatMap((n,i)=>split(teams[i].seeds.length,n)):split(anchors.length,budget);
+  check(budgets.every(n=>n>0),'請提高分組總預算');
   const results=await solve(ctx,{seeds:anchors.map(c=>c.id),mode:'auto',workers,budget,random,policies,budgets});
   const sum=k=>results.reduce((n,r)=>n+r[k],0);
   const best=results[0],hits=sum('hits'),blocked=sum('blocked');
   const improved=results.find(r=>r.verified);
-  return {random,computed:sum('computed')-hits-blocked,duplicates:sum('duplicates'),merged,
+  const groups=teams?.map(({names,rows,seeds})=>{
+    const runs=results.filter(r=>seeds.some(c=>c.id===r.seed)),best=runs[0];
+    return {core:names.slice(3,5),count:rows.length,seeds:seeds.map(c=>label(c.id)),
+      tested:runs.reduce((n,r)=>n+r.computed+r.duplicates,0),
+      ...(best?{best:label(best.best),gap:best.gap,gain:best.total-rows[0].total}:{})};
+  });
+  return {random,...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
+      anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed:sum('computed')-hits-blocked,duplicates:sum('duplicates'),merged,
     hits,blocked,probes:sum('probes'),switches:sum('switches'),grafts:sum('grafts'),
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),
     ...(results.some(r=>r.status==='busy'||r.status==='cached')?{idle:results.filter(r=>['busy','cached'].includes(r.status)).length}:{}),
     ...(improved?{changed:[label(improved.seed),label(improved.best)]}:{}),
-    best:label(best.best),gap:best.gap,gain:Math.max(0,gap-best.gap),won:best.won};
+    best:label(best.best),gap:best.kill&&best.kill<target?hp-best.total:goal-best.total,
+    gain:leader.kill&&leader.kill!==best.kill?0:Math.max(0,best.total-leader.total),
+    ...(best.kill?{kill:best.kill}:{}),record:results.find(r=>r.record)?.record,won:results.some(r=>r.won)};
 }
 module.exports={hunt};

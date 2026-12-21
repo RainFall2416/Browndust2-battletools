@@ -28,6 +28,7 @@ button {
   font-family: var(--font);
 }
 button,
+.navButton,
 input,
 select {
   font-size: inherit;
@@ -44,7 +45,15 @@ button,
 select {
   cursor: pointer;
 }
+.navButton {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  white-space: nowrap;
+  line-height: normal;
+}
 button:hover,
+.navButton:hover,
 select:hover {
   background: #253549;
   border-color: #557291;
@@ -54,6 +63,7 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible,
+.navButton:focus-visible,
 select:focus-visible,
 input:focus-visible {
   outline: 2px solid var(--mint);
@@ -819,7 +829,8 @@ dialog::backdrop {
     gap: 5px;
     margin-left: 0;
   }
-  .tools button {
+  .tools button,
+  .tools .navButton {
     padding: 5px 9px;
     min-height: 32px;
     font-size: 12px;
@@ -939,7 +950,8 @@ dialog::backdrop {
   .brand svg {
     width: 26px;
   }
-  .tools button {
+  .tools button,
+  .tools .navButton {
     padding: 5px 7px;
   }
   .headline .tools {

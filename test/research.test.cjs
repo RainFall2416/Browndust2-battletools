@@ -41,6 +41,13 @@ test('new boss keeps evidence private, separates conflicting hypotheses and refu
   assert.throws(()=>run('solve --season '+id+' --budget 100'));
   assert.deepEqual(run('boss-gaps --id '+id).review,[]);
   assert(!fs.existsSync(path.join(state,'catalog.sqlite')));
+  const noTeam={...spec};
+  delete noTeam.team;
+  assert.throws(()=>send('boss-probe',noTeam),/team/);
+  const single=send('boss-probe',{...spec,team:spec.team.slice(0,1)});
+  const pair=send('boss-probe',spec);
+  assert.notDeepEqual(single.firstSeedModel,pair.firstSeedModel);
+  assert.equal(pair.ready,false);
   assert.throws(()=>send('boss-lock',spec),/未通過/);
   assert.throws(()=>send('boss-probe',{...spec,engine:'unknown'}),/擴充/);
   assert.throws(()=>send('boss-probe',{...spec,boss:{...spec.boss,counter:true}}),/不支援/);
@@ -106,4 +113,66 @@ test('cold start without a prior boss returns to cheap queries, replay, search, 
   assert.equal(run('boss-gaps --id '+id).notes,1);
   assert.equal(run('progress').attempted,0);
   assert.equal(run('audit --season '+id+' --id '+x.batch,'history').replayed,3);
+});
+test('draft a first roster without history, explore replacements and require real observations',t=>{
+  const {run,send,folder}=sandbox(t);
+  const id='team-01',spec=model(id);
+  delete spec.team;
+  run('boss-init --id '+id);
+  const first=send('boss-team',spec);
+  assert.equal(first.tested,12);
+  assert(first.swaps>0);
+  assert.equal(first.top.length,3);
+  assert.equal(new Set(first.top[0].team).size,8);
+  assert(first.top[0].valid);
+  const args='boss-team --id '+id+' --file '+path.join(folder,'in.json');
+  const next=run(args+' --from '+first.top[0].id+' --budget 3');
+  assert.equal(next.prior,12);
+  assert.equal(next.tested,3);
+  assert(next.swaps>0);
+  assert.equal(next.comparison.base,first.top[0].id);
+  assert(next.top.some(r=>r.id===next.comparison.child&&r.parent===first.top[0].id));
+  assert.throws(()=>run(args+' --allow 墨菲亞 --size 1'),/無可模擬技能/);
+  const narrow=run(args+' --allow 拉德爾,悠絲緹亞 --size 2 --budget 3');
+  assert.equal(narrow.tested,1);
+  assert.equal(run(args+' --allow 悠絲緹亞,拉德爾 --size 2 --budget 3').tested,0);
+  assert.throws(()=>run(args+' --size 2 --from '+first.top[0].id));
+  const draft=JSON.parse(fs.readFileSync(path.resolve(root,first.file),'utf8'));
+  const main=first.top[0].carries[0];
+  for(const u of draft.team)assert.deepEqual(u.equipment.map(e=>e.override),
+    u.name===main?[24,23,23,24,24]:[23,23,23,23,23]);
+  const raised=structuredClone(draft);
+  raised.team.find(u=>u.name!==main).equipment[0].override=24;
+  assert.throws(()=>send('boss-probe',raised),/主輸出/);
+  const probe=send('boss-probe',draft);
+  assert.equal(probe.ready,false);
+  assert.deepEqual(probe.missing,[1]);
+  assert.throws(()=>send('boss-lock',draft));
+  const blocked=send('boss-team',{...spec,rounds:spec.rounds.map(r=>({...r,
+    area:Array.from({length:25},(_,i)=>i),incoming:1000000}))});
+  assert.deepEqual(blocked.top,[]);
+  assert.equal(blocked.file,undefined);
+  assert.equal(blocked.diagnostics[0].next,'survival');
+});
+test('single-neutral ignores property and light bonuses, but keeps other effects and rejects unsupported mechanics',t=>{
+  const {run,send}=sandbox(t);
+  const id='neutral-01',spec=model(id);
+  run('boss-init --id '+id);
+  spec.team[0]={name:'芮彼泰雅',skills:[{id:'Refithea_3',level:5,potential:true}]};
+  const probe=(cell,hp=spec.boss.hp)=>send('boss-probe',{...spec,boss:{...spec.boss,hp},seeds:[{
+    pos:spec.rounds.map(()=>[0,cell]),actions:spec.rounds.map((_,i)=>[i===0?4:0,0])}]});
+  const far=probe(24),near=probe(1);
+  assert.equal(far.firstSeedModel[0][3],528);
+  assert.equal(near.firstSeedModel[0][3],528);
+  assert(near.firstSeedModel[0][1]>0);
+  const short=probe(1,500);
+  assert.equal(short.firstSeedModel.length,1);
+  assert.throws(()=>send('boss-probe',{...spec,boss:{...spec.boss,weak:[1]}}),/不支援/);
+  spec.team[0]={name:'艾瑞克',skills:[{id:'Alec_1',level:5,potential:true}],
+    training:{bond:'Alec_1',atk:0,hp:0,rate:0}};
+  assert.throws(()=>send('boss-probe',spec),/含屬性增傷/);
+  for(const skill of ['Morpeah_1','Morpeah_2']){
+    spec.team[0]={name:'墨菲亞',skills:[{id:skill,level:5,potential:true}]};
+    assert.throws(()=>send('boss-probe',spec),/未支援效果/);
+  }
 });

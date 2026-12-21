@@ -11,6 +11,7 @@ function observe(e,c){
       r.live,r.auras?.map(a=>[a.skill,a.targets,a.end])])]);
   const state=hash([inputKey(c.data),c.data.turns.map(t=>[t[0],t[3]]),turns]);
   return {id:c.id,total:c.total,state,damage:c.meta.damage,sp:v.turns.map(t=>t.start-t.spent),
+    life:Math.min(...v.turns.flatMap(t=>t.rows.map(r=>Math.min(r.hp,r.hpAfterHit??r.hp)/r.maxHp))),
     roster:c.data.units.map(u=>u[0]),turns:c.data.turns};
 }
 function fragments(a,pool,focus){
@@ -20,7 +21,7 @@ function fragments(a,pool,focus){
     const same=json(a.roster)===json(b.roster);
     for(let j=0;j<a.turns.length;j++){
       let gain=0,sp=0;
-      for(let end=j;end<Math.min(j+3,a.turns.length);end++){
+      for(let end=j;end<Math.min(j+3,a.damage.length,b.damage.length);end++){
         gain+=b.damage[end]-a.damage[end];
         sp=Math.max(sp,b.sp[end]-a.sp[end]);
         if(gain<=0&&!sp)continue;

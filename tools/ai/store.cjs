@@ -8,7 +8,8 @@ const engineFiles=['battle','book','names','planner','squad','sixteen','teams','
     ...fs.readdirSync(path.join(root,'history/models')).sort().map(n=>'history/models/'+n));
 function lock(dir,catalogHash){
   const engine=parse(path.join(dir,'season.json')).engine;
-  const modules=engine==='fixed-v1'?[...engineFiles,'tools/ai/fixed.cjs']:engineFiles;
+  const modules=engine==='fixed-v1'?[...engineFiles,'tools/ai/fixed.cjs']:
+    parse(path.join(dir,'season.json')).refinement==='single24'?[...engineFiles,'tools/ai/refinement.cjs']:engineFiles;
   return {catalog:catalogHash,engine:hash(modules.map(name=>read(path.join(root,name)))),
     inputs:Object.fromEntries(files.map(file=>[file,hash(read(path.join(dir,file)))]))};
 }
@@ -17,7 +18,9 @@ function inputKey(data) {
   // The codec fixes the skill order, potentials, training and all raid constants.
   // Turn arrays are positional. Sort only object fields whose order is insignificant.
   const {ref,profile={},allCrit=true,shield,units}=data;
-  return hash([ref,profile.weapon??null,profile.gloves??null,allCrit,shield,units]);
+  const input=[ref,profile.weapon??null,profile.gloves??null,allCrit,shield,units];
+  if(data.primary!==undefined)input.push(data.primary);
+  return hash(input);
 }
 const exact=(base,turns)=>hash(base+json(turns));
 const route=d=>hash([d.units.map(u=>u[0]),d.turns]);
@@ -41,18 +44,6 @@ function createSchema(db) {
     'CREATE TABLE IF NOT EXISTS seen(k BLOB PRIMARY KEY,owner TEXT) WITHOUT ROWID;'+
     'CREATE TABLE IF NOT EXISTS run_t13(batch TEXT PRIMARY KEY,stream INTEGER UNIQUE,requested INTEGER,budget INTEGER);'+
     'CREATE TABLE IF NOT EXISTS trials_t13(batch TEXT,round INTEGER,record TEXT,PRIMARY KEY(batch,round)) WITHOUT ROWID');
-  db.exec(`CREATE VIEW IF NOT EXISTS replay_results AS
-    WITH trials AS (
-      SELECT t.batch,t.round,t.record,json_extract(t.record,'$.exact') AS fingerprint
-      FROM trials_t13 t JOIN run_t13 USING(batch)
-    )
-    SELECT id,num,target,total,needed,kill,exact,kill=target AND total>=needed AS won
-    FROM plan p WHERE num>0 OR NOT EXISTS(SELECT 1 FROM trials WHERE fingerprint=p.exact)
-    UNION ALL
-    SELECT json_extract(record,'$.id'),0,13,json_extract(record,'$.total'),json_extract(record,'$.needed'),
-      json_extract(record,'$.kill'),fingerprint,
-      json_extract(record,'$.kill')=13 AND json_extract(record,'$.total')>=json_extract(record,'$.needed')
-    FROM trials`);
   // A stable, per-boss public number, allocated in the same transaction as the replay.
   // X trials can also have a C leaderboard alias. Allocate only for the canonical replay.
   if(!db.prepare("SELECT 1 FROM sqlite_master WHERE name='replay_number'").get())transaction(db,()=>{
@@ -61,7 +52,7 @@ function createSchema(db) {
       INSERT OR IGNORE INTO replay_number(uid)
         SELECT json_extract(record,'$.id') FROM trials_t13 t JOIN run_t13 b USING(batch) ORDER BY b.rowid,t.round;
       INSERT OR IGNORE INTO replay_number(uid)
-        SELECT p.id FROM plan p JOIN replay_results r ON r.id=p.id WHERE p.num=0 ORDER BY p.rowid;
+        SELECT p.id FROM plan p WHERE p.num=0 AND json_extract(p.meta,'$.batch') IS NULL ORDER BY p.rowid;
       CREATE TRIGGER IF NOT EXISTS number_plan AFTER INSERT ON plan
         WHEN json_extract(new.meta,'$.batch') IS NULL BEGIN
           INSERT INTO replay_number(num,uid) VALUES(NULLIF(new.num,0),new.id);
@@ -132,10 +123,16 @@ function open(id,verify=false){
       db.prepare('INSERT OR IGNORE INTO boss VALUES(?,?,?)').run(m.id,json(m),json(pinned));
     const row=db.prepare('SELECT * FROM boss WHERE id=?').get(m.id);
     check(row&&row.manifest===json(m)&&row.version_lock===json(pinned),'首領資料與版本不符');
+    require('./records.cjs').install(db,frozen);
     return {m:JSON.parse(row.manifest),scope,dir,db,pinned,folder,file,frozen};
   }catch(e){db.close();throw e}
 }
 function get(db,id){
+  if(/^R[1-9]\d*$/.test(id)){
+    const r=db.prepare('SELECT uid FROM trophy WHERE num=?').get(+id.slice(1));
+    check(r,'本期無此新增紀錄，舊代表方案請用 history verify '+id);
+    id=r.uid;
+  }
   const r=db.prepare('SELECT * FROM plan WHERE id=?').get(id);
   if(!r&&/^F\d+$/.test(id)&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='replay_number'").get()){
     const alias=db.prepare('SELECT uid FROM replay_number WHERE num=?').get(Number(id.slice(1)));
@@ -152,11 +149,16 @@ function get(db,id){
   check(r,'本期無此方案 '+id);
   return {...r,meta:JSON.parse(r.meta),data:JSON.parse(r.data)};
 }
+function seed(db,id){
+  const c=get(db,id);
+  check(require('./records.cjs').available(db,c),'此軸已標記失效 '+id);
+  return c;
+}
 function best(db,m,{target,tier,et,crit,limit=3}){
   const fixed=m.engine==='fixed-v1';
   check([13,15].includes(target)&&(fixed?et===0&&target===m.target:[1,2].includes(et))&&[0,1].includes(crit)&&Number.isInteger(limit)&&limit>0&&limit<=16,'請確認 target/et/crit/limit');
-  check(fixed?tier==='fixed':['standard','weapon','gloves','both','crossWG','crossGW','partial'].includes(tier),'配裝類型不明');
-  const q=db.prepare('SELECT id,total,needed-total gap,kill,route FROM plan WHERE rule=? AND target=? AND tier=? AND et=? AND crit=? ORDER BY total DESC,num,id');
+  check(fixed?tier==='fixed':['standard','weapon','gloves','both','crossWG','crossGW','partial','primary'].includes(tier),'配裝類型不明');
+  const q=db.prepare('SELECT id,total,needed-total gap,kill,route FROM plan WHERE rule=? AND target=? AND tier=? AND et=? AND crit=? AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY CASE WHEN kill>0 THEN kill ELSE 99 END,total DESC,num,id');
   const seen=new Set(), result=[];
   for(const {route,...r} of q.iterate(m.rule,target,tier,et,crit)){
     if(!seen.has(route)){seen.add(route);result.push(r)}
@@ -170,7 +172,24 @@ function engine({m,pinned}){
     check(cat.digest===pinned.catalog,'圖鑑鎖定版本不符');
     require('../../src/runtime.cjs').use(cat.load(m.event));
   }finally{cat.db.close()}
-  if(m.engine==='fixed-v1')return require('./fixed.cjs').adapter(m);
-  return {...require('../raid-search.cjs'),...require('../raid-review.cjs')};
+  const e=m.engine==='fixed-v1'?require('./fixed.cjs').adapter(m):
+    require('./refinement.cjs').water({...require('../raid-search.cjs'),...require('../raid-review.cjs')});
+  const finish=require('../../history/finish.js'),raw=e.T;
+  e.T={...raw,simulate:p=>finish(raw.simulate(p),p)};
+  if(e.fixed){
+    const prepare=e.prepare;
+    e.prepare=p=>{
+      const k=prepare(p),evaluate=k.evaluate;
+      k.evaluate=rows=>{
+        const z=evaluate(rows);
+        if(!z.kill||z.kill>=m.target)return z;
+        const v=e.T.simulate(k.restore(rows)),total=v.total-v.turns.at(-1).secondTick;
+        return {total,d13:total,kill:v.kill,invalid:v.errors,death:v.turns.some(t=>t.rows.some(r=>!r.hp||r.hpAfterHit===0)),
+          debt:v.turns.some(t=>t.start<t.spent)};
+      };
+      return k;
+    };
+  }
+  return e;
 }
-module.exports={open,engine,best,get,insert,goal,lock,inputKey,exact,route,deck};
+module.exports={open,engine,best,get,seed,insert,goal,lock,inputKey,exact,route,deck};

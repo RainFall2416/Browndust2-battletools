@@ -4,23 +4,33 @@
     all = (s) => [...document.querySelectorAll(s)];
   const payload = JSON.parse($('#pack').textContent);
   const { records, tables } = unpackHistory(payload);
-  const { highlights } = payload;
+  const { highlights,season } = payload;
+  const status=(node,c,key)=>{
+    node.textContent=c.invalid?'失效 · '+c.reason:'有效';
+    node.onclick=()=>window.prompt('離線頁面僅顯示資料。在專案根目錄執行下列指令後重新整理。可加 --reason "原因"。',
+      'node tools/history.cjs '+(c.invalid?'restore':'invalidate')+' --season '+season+' --id '+key);
+    node.title=c.invalid?'取得取消失效指令':'取得標記失效指令';
+  };
+  const current=payload.board?.current;
+  if(current)$('#leader').textContent=current.id+' · T'+current.turn+' · 溢傷 '+current.over.toLocaleString('zh-TW');
   const live = $('#live'), pick = $('#recent');
   if (highlights.length) {
     const button = document.createElement('button');
     button.id = 'openRecent';
-    button.textContent = '本期成績 · ' + highlights.length;
+    button.textContent = '本期紀錄 · ' + highlights.length;
     $('header .tools').prepend(button);
     const digits = n => n.toLocaleString('zh-TW');
-    const title = c => [c.id.replace(/^F(\d)$/,'F0$1'), 'T'+c.target, c.title, c.won?'達標':c.record?'本期新高 · 未達標':'種子提升 · 未達標',digits(c.total)].join('　');
+    const title = c => [c.id.replace(/^F(\d)$/,'F0$1'), 'T'+c.kill, c.title, c.invalid?'已失效':c.id===current?.id?'目前最佳':'曾破紀錄','溢傷 '+digits(c.over)].join('　');
     for (const [i,c] of highlights.entries()) pick.add(new Option(title(c),i));
     function show() {
-      const c = highlights[pick.selectedIndex], p = Tide.clean(c.p), v = Tide.simulate(p);
+      const c = highlights[pick.selectedIndex], p = Tide.clean(c.p), v = tideFinish(Tide.simulate(p),p);
+      status($('#liveFlag'),c,c.id);
       if(c.rule==='fixed'&&v.kill===c.target&&v.total-v.turns.at(-1).secondTick<p.hp)v.kill=0;
       const ok = (c.rule==='fixed'||v.native16) && !v.errors && v.kill===c.kill && v.turns.length===c.damage.length &&
         v.turns.every((t,j)=>!t.blocked && t.roundDamage===c.damage[j]) && v.total-v.turns.at(-1).secondTick===c.total;
-      $('#saveLive').disabled = !ok;
-      $('#score').textContent = ok ? c.note+' 逐輪重播一致。'+(c.won?'已達標。':'距目標尚差 '+digits(c.needed-c.total)) : '重播不一致，請重新驗證資料。';
+      $('#saveLive').disabled = $('#imageLive').disabled = !ok;
+      $('#imageLive').onclick=()=>TideSheet.download(TideSheet.live(Tide,c,p,v));
+      $('#score').textContent = ok ? c.note+' 逐輪重播一致。'+(c.invalid?'已停用。':'T'+c.kill+' 溢傷 '+digits(c.over)) : '重播不一致，請重新驗證資料。';
       const controls = $('#liveTurns'), detail = $('#liveDetail');
       controls.replaceChildren();
       detail.replaceChildren();
@@ -64,11 +74,12 @@
       live.showModal();
     };
     const index=highlights.findIndex(c=>'#'+c.id===location.hash);
-    if(index>=0)pick.selectedIndex=index;
+    pick.selectedIndex=index>=0?index:Math.max(0,highlights.findIndex(c=>c.id===current?.id));
     if(!records.length || index>=0)queueMicrotask(()=>button.click());
   }
   if (!records.length) {
-    $('#loading').textContent = highlights.length ? '點選「本期成績」重播已收錄的排軸。' : '本期尚無代表方案或新成績。';
+    $('#recordFlag').hidden=true;
+    $('#loading').textContent = highlights.length ? '點選「本期紀錄」重播已收錄的排軸。' : '本期尚無代表方案或新成績。';
     for(const item of all('header [data-do], #showpick'))item.hidden=true;
     return;
   }
@@ -149,6 +160,7 @@
     );
   }
   function label(a) {
+    if(a.invalid)return '已失效';
     return (a.kill ? '溢出傷害 ' : '差 ') + yi(Math.abs(a.total - hp), 2) + ' 億';
   }
   function list() {
@@ -223,6 +235,7 @@
     focus = rows[turn].costs.at(-1).a;
     $('#status').textContent = '';
     $('#name').textContent = active.title;
+    status($('#recordFlag'),active,'R'+(i+1));
     $('#labels').innerHTML =
       tag(pad(i + 1) + ' / 16　' + stage(i), 'blue') +
       tag(
@@ -984,6 +997,12 @@
     close: () => $('#modal').close(),
     about: explain,
     edit: exportPlan,
+    image(){
+      pause();
+      const report=TideSheet.legacy(H,active,'R'+(id+1),roles,rows,id===15?payload.reference:null,payload.boss);
+      if(id===2)report.invalid=true;
+      TideSheet.download(report);
+    },
     play,
     present: switchMode,
     back() {
@@ -1101,7 +1120,8 @@
   });
   try {
     $('#app').hidden = false;
-    choose(15, 7);
+    const start=records.findLastIndex((r,i)=>!r.invalid&&r.kill&&i!==2);
+    choose(Math.max(0,start),records[Math.max(0,start)].rows.length-1);
     $('#loading').hidden = true;
   } catch (e) {
     $('#app').hidden = true;
