@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-Hant-TW">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -7,8 +7,9 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>潮汐 · 公会战离线复算</title>
+    <title>潮汐 · 公會戰離線複算</title>
     <link rel="stylesheet" href="style.css" />
+    <script defer src="src/names.js"></script>
     <script defer src="src/raid13.js"></script>
     <script defer src="src/raid15.js"></script>
     <script defer src="src/replay.js"></script>
@@ -17,42 +18,42 @@
   </head>
   <body>
     <main>
-      <a href="index.html">← 返回自由排轴</a>　<a href="Tide-History.html">历代排轴馆</a>
+      <a href="index.html">← 返回自由排軸</a>　<a href="Tide-History.html">歷代排軸館</a>
       <header>
         <div>
           <p class="eyebrow">TIDE &nbsp; / &nbsp; RAID PLANNER</p>
-          <h1>潮汐 · 公会战复算</h1>
+          <h1>潮汐 · 公會戰複算</h1>
         </div>
         <div class="tools">
-          <button id="reset">恢复演示</button><button id="save">导出演示 JSON</button
-          ><button class="cta" id="load">打开本地回放</button
+          <button id="reset">恢復示範</button><button id="save">匯出示範 JSON</button
+          ><button class="cta" id="load">開啟本機回放</button
           ><input id="file" type="file" accept=".json,application/json" hidden />
         </div>
       </header>
       <p id="notice" role="status"></p>
       <section class="summary">
         <div>
-          <label for="cases">当前方案</label
+          <label for="cases">目前方案</label
           ><select id="cases"></select>
         </div>
-        <div><small>累计伤害</small><strong id="damage"></strong></div>
-        <div><small id="label">目标剩余生命</small><strong id="remaining"></strong></div>
+        <div><small>累計傷害</small><strong id="damage"></strong></div>
+        <div><small id="label">目標剩餘生命</small><strong id="remaining"></strong></div>
         <div><small>模型判定</small><strong id="status"></strong></div>
       </section>
-      <nav aria-label="我方行动回合" id="turns"></nav>
+      <nav aria-label="我方行動回合" id="turns"></nav>
       <div class="layout">
         <section>
-          <h2 id="headline">行动顺序</h2>
+          <h2 id="headline">行動順序</h2>
           <div class="scroller">
             <table>
               <thead>
                 <tr>
-                  <th>顺位</th>
+                  <th>順位</th>
                   <th>角色</th>
                   <th>技能</th>
-                  <th>爆发</th>
+                  <th>爆發</th>
                   <th>SP</th>
-                  <th>冷却至</th>
+                  <th>冷卻至</th>
                   <th>站位</th>
                 </tr>
               </thead>
@@ -64,18 +65,18 @@
         <section>
           <h2>5 × 5 站位</h2>
           <div id="board"></div>
-          <p id="help">从右往左为 1 至 5 列。选择角色查看本次技能对我方的作用范围。</p>
+          <p id="help">從右往左為 1 至 5 列。選擇角色檢視本次技能對我方的作用範圍。</p>
         </section>
       </div>
       <section class="inspect">
         <div>
-          <h2>末轮顺序试排</h2>
-          <p>保持技能和站位不变，比较原顺序和任意两人互换后的结果。</p>
+          <h2>末輪順序試排</h2>
+          <p>保持技能和站位不變，比較原順序和任意兩人互換後的結果。</p>
         </div>
-        <button id="search">比较 29 种顺序</button><output id="best" aria-live="polite"></output>
+        <button id="search">比較 29 種順序</button><output id="best" aria-live="polite"></output>
       </section>
       <footer>
-        非官方工具 · 全程离线 · 开发预览版<br />演示使用虚构面板。双主攻存活与伤害按专用模型估算，其他成员需另验。导入只留在当前页面，不上传。
+        非官方工具 · 全程離線 · 開發預覽版<br />示範使用虛構面板。雙主攻存活與傷害按專用模型估算，其他成員需另驗。匯入只留在目前頁面，不上傳。
       </footer>
     </main>
   </body>

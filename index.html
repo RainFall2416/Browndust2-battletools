@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-Hant-TW">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,10 +7,18 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>潮汐 · 自由排轴</title>
+    <title>潮汐 · 自由排軸</title>
     <link rel="stylesheet" href="planner.css" />
+    <script defer src="src/names.js"></script>
+    <script defer src="src/bookdata.js"></script>
+    <script defer src="src/squad.js"></script>
+    <script defer src="src/battle.js"></script>
     <script defer src="src/planner.js"></script>
     <script defer src="src/teams.js"></script>
+    <script defer src="src/book.js"></script>
+    <script defer src="src/raid15.js"></script>
+    <script defer src="src/axis.js"></script>
+    <script defer src="src/sixteen.js"></script>
     <script defer src="src/poster.js"></script>
     <script defer src="src/editor.js"></script>
   </head>
@@ -27,11 +35,12 @@
             /></svg
           ><b>潮汐</b><span>TIDE</span>
         </div>
-        <nav><strong>自由排轴</strong><a href="Tide-History.html">历代排轴馆</a><a href="replay.html">专项复算</a></nav>
+        <nav><strong>自由排軸</strong><a href="Tide-History.html">歷代排軸館</a><a href="Tide-Failures.html">失敗歷史</a><a href="replay.html">專項複算</a></nav>
         <div class="tools">
-          <button data-act="help">使用说明</button><button data-act="import">导入</button
-          ><button data-act="export">导出方案</button
-          ><button data-act="new" class="primary">＋ 新建</button>
+          <button data-act="book">角色與裝備</button>
+          <button data-act="help">使用說明</button><button data-act="import">匯入</button
+          ><button data-act="export">匯出方案</button
+          ><button data-act="new" class="primary">＋ 新增</button>
         </div>
       </div>
     </header>
@@ -40,6 +49,6 @@
     <dialog id="popup" aria-labelledby="dialogTitle"><div id="inside"></div></dialog>
     <div id="toast" role="status"></div>
     <section id="paper"></section>
-    <noscript>请在启用 JavaScript 的现代浏览器中打开。</noscript>
+    <noscript>請在啟用 JavaScript 的現代瀏覽器中開啟。</noscript>
   </body>
 </html>

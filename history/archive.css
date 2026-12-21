@@ -682,6 +682,10 @@ dialog {
   border-radius: 16px;
   padding: 24px;
 }
+#live { width: min(760px, 95vw); }
+#live select { width: 100%; margin: 12px 0; }
+#liveTurns { flex-wrap: wrap; }
+#liveDetail li { padding: 4px; }
 dialog::backdrop {
   background: #030913bf;
 }

@@ -4,11 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
-const read = (name) => fs.readFileSync(path.join(root, name), 'utf8').replace(/\r\n?/g, '\n');
+const {dataRoot}=require('./ai/catalog.cjs');
+const read = (name) => fs.readFileSync(path.join(name==='src/bookdata.js'?dataRoot:root, name), 'utf8').replace(/\r\n?/g, '\n');
 const hash = (text) => "'sha256-" + createHash('sha256').update(text).digest('base64') + "'";
+const core = ['src/bookdata.js', 'src/squad.js', 'src/battle.js', 'src/planner.js', 'src/names.js', 'src/teams.js', 'src/book.js', 'src/raid15.js','src/axis.js','src/sixteen.js'];
 function build() {
   const css = read('planner.css');
-  const code = ['src/planner.js', 'src/teams.js', 'src/poster.js', 'src/editor.js']
+  const code = [...core,'src/poster.js', 'src/editor.js']
     .map(read)
     .join('\n;\n');
   if (/<\/(?:script|style)\b/i.test(code + css)) throw Error('Unexpected closing tag in source');
@@ -16,7 +18,7 @@ function build() {
     .replace(/<a\s+href="(?:Tide-History|replay)\.html">[^<]+<\/a>/g, '')
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->')
     .replace(/<link\s+rel="stylesheet"\s+href="planner\.css"\s*\/?>/, () => '<style>' + css + '</style>')
-    .replace(/^[ \t]*<script defer src="src\/[a-z]+\.js"><\/script>\n/gm, '')
+    .replace(/^[ \t]*<script defer src="src\/[a-z0-9]+\.js"><\/script>\n/gm, '')
     .replace(
       "style-src 'self'; script-src 'self'",
       () => 'style-src ' + hash(css) + '; script-src ' + hash(code)
@@ -31,16 +33,16 @@ function build() {
   return page;
 }
 if (require.main === module) {
-  for (const [name, data] of [
-    ['Tide.html', build()],
-    ['Tide-History.html', require('./history.cjs').buildHistory()],
-  ]) {
-    const file = path.join(root, name);
-    if (process.argv.includes('--check')) {
-      if (!fs.existsSync(file) || read(name) !== data)
-        throw Error('Rebuild ' + name + ' with node tools/build.cjs');
-    } else fs.writeFileSync(file, data);
-    console.log(name + ' · ' + Buffer.byteLength(data) + ' bytes');
+  function output(name,data){
+    const file=path.join(dataRoot,name);
+    if (process.argv.includes('--check')){
+      if(!fs.existsSync(file)||read(name)!==data)throw Error('Rebuild '+name+' with node tools/build.cjs');
+    }else fs.writeFileSync(file,data);
   }
+  output('src/bookdata.js',require('./ai/season.cjs').offline(require(path.join(dataRoot,'seasons/current/season.json'))));
+  const html=build();
+  output('Tide.html',html);
+  console.log('Tide.html · '+Buffer.byteLength(html)+' bytes');
 }
 module.exports = build;
+module.exports.core = core;

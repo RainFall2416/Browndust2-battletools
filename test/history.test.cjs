@@ -51,7 +51,7 @@ test('historical queen cooldown is isolated to the invalid 3.4 record', () => {
   const cd = (r) => tables[r.engine].find((s) => s[0] === '葛洛堤女王')?.[2].CD;
   assert.equal(cd(records[2]), 1);
   assert.equal(cd(records[3]), 3);
-  assert.match(records[2].note, /作废/);
+  assert.match(records[2].note, /作廢/);
 });
 test('late routes distinguish a T13 deficit from the T15 kills', () => {
   assert.equal(records[12].over, 21493898400);

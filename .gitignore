@@ -17,5 +17,21 @@ coverage/
 *.wav
 .DS_Store
 
-!history/parameters.json
-!history/records.json
+# Generated player/history pages, legacy mirrors, runs and search scratch.
+/Tide*.html
+/history/*.json
+*.tmp
+*.checkpoint
+*.jsonl
+# Shared catalogues and ONLY the portable current-season inputs.
+!data/catalog/*.json
+/seasons/*
+!/seasons/current/
+/seasons/current/*
+!/seasons/current/season.json
+!/seasons/current/representatives.json
+!/seasons/current/loadouts.json
+!/seasons/current/plans.jsonl
+!/seasons/current/lock.json
+!/seasons/current/NOTES.md
+!/seasons/current/stats.html

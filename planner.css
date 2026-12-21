@@ -566,6 +566,17 @@ td select {
   border-color: #48c6ad;
   background: #12373b;
 }
+.tile.aura::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1.5px dashed #bca3ff;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.aura-note {
+  color: #cbbaff;
+}
 .tile.chosen {
   box-shadow: inset 0 0 0 2px var(--gold);
   background: #423a2b;
@@ -1172,7 +1183,7 @@ dialog::backdrop {
     grid-column: 4;
   }
   .scroll td:nth-child(6)::before {
-    content: '冷却至 ';
+    content: '冷卻至 ';
   }
   .scroll .sp::before {
     content: 'SP ';
@@ -1200,4 +1211,43 @@ dialog::backdrop {
   .overview .tile {
     pointer-events: none;
   }
+}
+
+/* Browse the character and gear catalog inside the offline editor. */
+.booknav, .bookheading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.booknav { margin-bottom: 12px; }
+.bookheading { justify-content: space-between; }
+.bookgrid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; }
+.bookside { display: flex; flex-direction: column; min-width: 0; gap: 7px; }
+.bookside, #book-detail { height: min(575px, calc(92dvh - 257px)); }
+#book-list, #book-detail { overflow-y: auto; padding-right: 6px; overscroll-behavior: contain; }
+#book-list button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+  width: 100%;
+  margin-bottom: 5px;
+}
+#book-list small, .bookvalues small { display: block; margin-top: 4px; }
+#book button.active { border-color: var(--mint); background: #15393e; color: var(--mint); }
+#book strong, .bookvalues b { color: var(--mint); }
+#book-detail > .bookheading { position: sticky; top: 0; background: var(--card); padding: 4px 0 9px; z-index: 1; }
+#book summary { cursor: pointer; color: var(--gold); font-size: 14px; }
+.bookskin { padding: 13px; background: #0e1a2a; margin: 12px 0; }
+.bookvalues { font-size: 14px; margin-top: 8px; }
+.bookvalues small { border-top: 1px solid var(--line); padding-top: 7px; }
+.bookwarn { color: var(--gold); }
+#book input[type="checkbox"] { accent-color: var(--mint); vertical-align: middle; }
+@media (max-width: 740px), (max-height: 540px) {
+  .bookgrid { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .bookside, #book-detail { height: auto; }
+  #book-list { display: flex; gap: 6px; overflow-x: auto; }
+  #book-list button { min-width: 140px; }
+  #book-detail { overflow: visible; }
+  .booknav button { padding: 6px; font-size: 13px; }
 }

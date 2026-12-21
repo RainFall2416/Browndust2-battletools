@@ -1,5 +1,60 @@
 # 潮汐 · Browndust2 Battle Tools
 
+## AI 求解器
+
+在專案根目錄使用 Node.js 24 執行 `node tools/tide.cjs status`。模型操作指引見 [AGENTS.md](AGENTS.md)。模型挑選目標和預算，本機 worker 搜尋、去重、重播及續跑。CLI 不會呼叫外部模型、連接遊戲或修改實裝。以下指令只輸出單行摘要。
+
+```powershell
+node tools/tide.cjs best --target 13 --tier both --et 2 --crit 1
+node tools/tide.cjs solve --target 13 --tier both --et 2 --crit 1 --workers 3 --budget 10000
+node tools/tide.cjs progress
+```
+
+每個種子每 512 次提案或到達上限時寫入檢查點。工作鍵包含期別版本、策略程式、種子內容、模式和亂數流。相同工作由 SQLite 租約保護。不同工作仍以完整配裝、羈絆、技能、站位、出手、爆發、英雄和致命設定比對。相同開場及同傷害都不會直接排除。精確索引隨試算量增加，長時間執行前應確認本機磁碟空間。不要刪除正在使用的 SQLite 檔。
+
+### 讓模型決定怎麼組合
+
+```powershell
+node tools/tide.cjs compare --seeds F680,F1002
+node tools/tide.cjs mix --seeds F680,F1002 --take "1:position+order,11:skills|1-5:all,13:hero"
+node tools/tide.cjs mix --seeds F680,F1002 --budget 2500
+node tools/tide.cjs challenge --target 13 --rounds 30 --budget 2500 --random 12220031
+node tools/history.cjs audit --id 批次ID
+```
+
+- `compare` 只回傳兩個傷害總數、不同隊員和逐輪差異。turns 每列為回合、A 該輪傷害、B 減 A、兩者預付後可用 SP、不同欄位。傷害受之前回合影響，選好接法後由 mix 從 T1 完整驗證。
+- `mix` 以 A 為底，從 B 取代所選回合的 position 站位、order 順位、skills 技能連同爆發、hero 英雄或 all 整輪。逗號串起同一個方案，直線分隔最多 16 個想法。用 `team:4+5` 移植第 4、5 位隊員的角色、配裝、羈絆和各輪技能。隊員從 1 起算，ET 跟隨召喚者。不同角色間不直接套用技能編號。最終受水王引擎可用組合限制。A、B 須同目標、ET 數和致命模式。
+- 省略 take 即由本機嘗試兩軸前後段、單輪或整套欄位及隊員組合。可選 budget 讓最多三條最佳新軸各深搜指定次數，已有達標軸時停止後續深搜。gain 是相對較強來源的變化，gap 是距目標差額。重複時若有完整重播，單一指定接法會回傳 prior。mix 與 solve 按完整輸入去重。
+- `solve` 同批只能一種目標。選種可用 seeds 或 target、tier、et、crit、limit。配裝 tier 可用 standard、weapon、gloves、both、crossWG、crossGW、partial，et 為 1 或 2，crit 1 強制致命、0 採期望值。模式 auto、order、position、skill、burst。每條種子的陣容、裝備和召喚時機固定。相同 random、種子及模式增加 budget 可續跑，另換 random 開新工作。busy 代表已有工作，cached 代表已完成。租約 120 秒。
+- 嚴格新軸用 `challenge`。目前限定 T13，budget 是每輪提案量。每輪選一條經過完整重播的軸，與已保存的行動指紋比對，忽略未登場的 ET，並檢查舊長軸的 T13 前綴。重送另開亂數流。本機未保存的舊試算無法逐條核對。audit 驗證整批的完整性、去重及結算。
+- 一般查詢含 `status`、`progress`、`boss`、`skill --id Dalvi_3`、`gear --id icon_equipment4504_88` 和 `turn --id F680 --turn 13`。turn 依出手順序回傳姓名、格號、技能序號、爆發。status 和 progress 可加 `--since 上次cursor` 只查變動。
+
+## 圖鑑更新及換季
+
+新增當季首領請參閱 [tide-add-boss 技能文件](skills/tide-add-boss/SKILL.md)，內含輸入欄位、棋盤座標、移植種子與驗證流程。
+
+圖鑑來源在 `data/catalog/<版本>.json`，各期共用 `private/tide/catalog.sqlite`。建立新版本時複製上一版來源到 private，依 characterId、costumeId、weaponId 修改或新增完整項目。每套服裝需有 0 至 5 級各兩種潛能。圖鑑完成不代表專項技能已實作。
+
+一期一隻首領用一個 ID，即使復刻也建立新 ID。專案內的 `private/tide/current/<ID>/boss.sqlite` 同時保存首領、代表軸、成功和失敗重播、去重索引與檢查點。`seasons/current` 是可攜的當期建庫來源和版本鎖。日常歷史查詢只用 SQLite。
+
+`season-new` 先在 `private/tide/drafts/<新ID>` 新建獨立首領庫，只移植指定種子並重算，編號從 F1 開始。確認資料後先停下搜尋再執行 `season-activate`。這會把舊庫和原期建庫來源一起移入 `private/tide/archive/<舊ID>`，啟用新庫並重建 HTML。舊庫以 `--season 舊ID` 唯讀查詢，需要續算時重新啟用。不要覆寫已發布的圖鑑與鎖檔。
+
+以下是假設水王復刻的示範。先備妥完整圖鑑及首領 JSON，例如 `{"name":"復刻水王","hp":71070033000}`。未指定欄位沿用來源期別。benchmark 填入本期 T15 基準總傷害，不填溢傷。沿用圖鑑可省略 catalog-add 及 --version。
+
+```powershell
+node tools/tide.cjs catalog-add --version bd2-next --file private/catalog-next.json
+node tools/tide.cjs season-new --id water-002 --version bd2-next --boss private/boss-next.json --benchmark 96000000000 --seeds F680,F950
+node tools/history.cjs verify --season water-002
+node tools/tide.cjs season-activate --id water-002
+node tools/history.cjs verify --season water-001 --id R16
+```
+
+目前自動排軸支援 water-v1 機制及 carry71 配裝規則。可改首領名稱、HP、部位、弱點和既有機制的部分門檻。其他首領的新技能、結算規則及角色組合需要額外的引擎支援。引擎原始碼有變時鎖檔會阻止使用舊結果續算，須用相符版本驗證歷史。Git 保留共用圖鑑與當期精簡來源，過季資料、測試輸出、舊版 JSON、SQLite 和產出 HTML 留在本機。換電腦前另行備份本機封存及 private。
+
+## 玩家離線頁
+
+第一次使用執行 `npm run build` 與 `npm run history:build`。當期 solve、mix、challenge 有新重播時自動更新兩個歷史頁，已開啟的瀏覽器重新整理即可。頁面全程離線，無須伺服器。以下下載連結屬於既有 0.3 發行版。
+
 **[下载 0.3 玩家包 ZIP](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide-0.3-Offline.zip)**　·　[只下载自由排轴](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide.html)　·　[只下载历代排轴馆](https://github.com/accleracter/Browndust2-battletools/releases/download/v0.3.0/Tide-History.html)　·　[发行说明与源码](https://github.com/accleracter/Browndust2-battletools/releases/tag/v0.3.0)
 
 下载玩家包后解压，用 Edge 或 Chrome 打开下面任意一个文件。无需安装、登录或连接游戏。
@@ -14,8 +69,9 @@
 
 | 入口 | 用途 |
 | --- | --- |
-| [Tide.html](Tide.html) | 单文件自由排轴，断网可用，包含模板和导出功能 |
-| [Tide-History.html](Tide-History.html) | 16 条代表方案、5×5 站位、SP 与增益核对、面板试算。详见[复算说明](history/README.md) |
+| `Tide.html` | 單檔離線排軸，內含角色、服裝、技能與傳說裝備資料 |
+| `Tide-Failures.html` | 未達目標的完整排軸，包含逐輪重播、傷害差額、裝備與匯出 JSON。 |
+| `Tide-History.html` | 當期成績、逐輪重播、代表方案、5×5 站位、SP 與增益核對。详见[复算说明](history/README.md) |
 | [index.html](index.html) | 多文件完整版，包含自由排轴和专项复算入口。保留所有子目录 |
 | [replay.html](replay.html) | 旧版水之统治者 T13 / T15 专项模型，复核对应版本的存档 |
 | [FORMAT.md](FORMAT.md) | 自由方案、旧回放格式与计算约定 |
@@ -23,7 +79,7 @@
 ## 第一次排轴
 
 1. **从空队开始。** 点击「新建」，选公会联合战或魔兽追踪者。选择空白编队、全普攻练习队、示例轴或复制当前方案。我方行动列可以从 1 轮到 20 轮。
-2. **配队。** 点「添加队员」选模板或从零创建。面板、登场回合、一次性费用、每套服装的消耗、冷却、段数、倍率、爆发及多个效果都能编辑。可从其他自由方案中单独借用一名队员。
+2. **配隊。** 點「添加队员」搜尋角色，勾選服裝、強化等級和潛能，加入編隊後確認面板。點「编辑技能」能調整已選的服裝。也可自建角色或從其他自由方案借用隊員。
 3. **排动作。** 在每个 T 标签选择服装、爆发或待机。拖动顺位或按上下箭头换序。点姓名后点棋盘可移动或交换，桌面端也可以拖动。点击每行最右侧的伤害或辅助按钮，设置命中数、弱点并核对增益。
 4. **设首领事件。** 切到「首领覆盖」画出受击范围。在「回合设置」填入驱散门槛、SP 增减、直伤系数、额外伤害和备注，也可以复制、插入或删除回合。公会战可单独指定兰斯洛特行动。
 5. **检查和比较。** 红色标记提示 SP、冷却和指令冲突，保留后续预演。点击「试填普攻位」预览自动草稿，或用「试排顺序」比较本轮两人互换。两种操作都需要点击应用才会写入。可用撤销和重做恢复编辑。
@@ -37,22 +93,24 @@
 - **保留多个版本**　浏览器本地仅自动保存当前自由草稿。新建、导入或清除浏览数据前，请分别导出重要方案。不同设备、文件位置及浏览器的草稿不保证互通。
 - **旧档转入**　自由模式导入历史 JSON 后选一条方案。转换保留可对应的技能、顺序、站位、爆发和面板信息。需补录首领行动与命中部位，历史计算结果不会带入。
 
-## 计算范围
+## 計算範圍
 
-这是非官方练习工具。自由模式提供可修改的示例面板和技能模板，没有捆绑游戏数据库、玩家存档或实战视频。模板不保证符合当前游戏版本。
+單檔版內含 [BD2DB](https://browndust2-db.souseha.com/tw/stat-calculator) 的 88 位角色、194 套服裝和 193 件裝備。裝備分為 88 件角色專用 EX UR、30 件一般傳說 UR4 和 75 件魔獸 UR。服裝可選 +0 至 +5 與潛能全開、全關。
 
-- 公会联合战提供 5 × 5 棋盘和最多 9 个行动位（含召唤物），魔兽追踪者提供 3 × 4 棋盘和最多 5 个行动位。允许重名和自由编队。召唤物需要自行指定登场时间和费用。
-- 自由模型估算直接伤害，按同部位连锁、弱点、属性、暴率折算、增伤和手动系数计算。它不会自动推断真实首领招式、部位护盾、持续伤害、治疗、生存、斩杀阶段、技能联动或跨轮保链。技能标记仅参与计数。兰斯洛特的直接伤害需手填。
-- 首次达到生命阈值的动作决定预计击杀和超杀，后续试排不会增加超杀。全轴累计包含继续演练的动作。冲突未解决时结果仅供排查。
-- 「试填」按技能列表顺序尝试零爆发服装，保留已有主动技能和待机。「试排」只比较本轮原序和一次两人互换。两者都没有穷举完整战斗。
-- 专项复算沿用旧版特定阵容、首领和双 ET 路线约束。它和自由估算有各自的规则，数字不能直接互换。
+- 練習隊沿用原陣容、站位和動作，預設 +5 開潛能。七人的配裝來自實測面板，羈絆由數值推估。芮彼泰雅和葛拉娜德已穿戴的非傳說裝備僅保留在個人配裝。新裝備預設煉製 22 分，可單件設定。魔獸 UR 固定 24 分。
+- 「編隊與技能」可調整配裝。請填未加成的基礎資料，穿戴後的數字顯示在「目前面板」。更換角色時會先試算該輪傷害。完成本輪或前往後續輪次時會記錄裝備。匯出 JSON 包含各輪配裝、面板和增益試算明細。原有草稿會保留。
+- 青框顯示當次技能範圍，紫色虛線標出持續光環。光環按站位重算，一般增益留在施放時命中的隊員身上。點行動列右側的傷害數字或「輔助」查看開場、行動時及敵方行動前的增益。隊員倒下後不再出手。
+- 公會聯合戰最多 9 個行動位，魔獸追蹤者最多 5 個。自由排軸支援同部位連鎖、保鏈、弱點、部分條件增傷、持續傷害、出血引爆、護盾與治療。首領動作和傷害通常需在「回合設定」填入。技能卡會列出部分尚未模擬的效果，未驗證所有服裝與爆發組合。
+- 「建立方案」選擇「公會聯合戰 · 水之統治者 Lv.15」可帶入本場 T1 至 T15 的首領行動、弱點和部位範圍。這份試算以七人與 ET001、全程必定致命、沒有觸發血量階段轉換為前提。T4 先驅散再受擊與傷害基準由實戰推估。其他服裝的命中範圍可能需要手動指定。蘭斯洛特充能顯示在每輪開場，召喚技能須手選，直接傷害需手填。
+- 「試填」按技能列表順序嘗試零爆發服裝，保留已指定的主動技能和待機。「試排」只比較本輪原順序和一次兩人互換。專項複算沿用原有陣容、首領與雙 ET 路線規則。
 
 ## 开发与复验
 
-Node.js 20 或更新版本。构建和单元测试只依赖内置模块。
+使用 Node.js 24。建置、SQLite 求解和測試都只用內建模組。water-001 直接從首領庫執行專項測試。其他期別執行當期全部重播與通用引擎測試，不依賴已封存的上一期。
 
 ```sh
-node --test test/core.test.cjs test/planner.test.cjs test/history.test.cjs
+npm test
+node tools/history.cjs verify
 node tools/build.cjs
 node tools/build.cjs --check
 ```
@@ -61,8 +119,9 @@ node tools/build.cjs --check
 | --- | --- |
 | [planner.js](src/planner.js) | 自由排轴结构、校验、按序结算、试填和试排 |
 | [teams.js](src/teams.js) | 练习模板和专项档案转换 |
+| [book.js](src/book.js) 和 [bookdata.js](src/bookdata.js) | 角色與裝備查詢、服裝設定及排軸技能轉換 |
 | [editor.js](src/editor.js) 与 [poster.js](src/poster.js) | 编辑、撤销、文件操作、打印及图片 |
-| [build.cjs](tools/build.cjs) 和 [history.cjs](tools/history.cjs) | 从本地源码生成两份离线 HTML，并校验生成结果 |
+| [build.cjs](tools/build.cjs) 和 [history.cjs](tools/history.cjs) | 分別建置自由排軸與歷史頁面，並校驗輸出 |
 | [history](history/) | 精选方案、历史模型、逐轮核算和演示页面源码 |
 | [raid13.js](src/raid13.js)、[raid15.js](src/raid15.js)、[replay.js](src/replay.js) | 两个专项规则快照及其复算入口 |
 | [gear.js](src/gear.js) | 独立配装编程接口，输入样例见 [专项测试](test/core.test.cjs) |

@@ -20,11 +20,22 @@ function enginesForNode() {
   engines.solo = (data, slot, expanded) => engines.T15(data, slot, expanded, true);
   return engines;
 }
-const readDeck = () => ({
-  records: JSON.parse(read('history/records.json')),
-  parameters: JSON.parse(read('history/parameters.json')),
-});
-function buildHistory() {
+const library = require('./ai/library.cjs');
+const readDeck = library.readDeck;
+const {dataRoot,transaction}=require('./ai/catalog.cjs');
+const {open,engine}=require('./ai/store.cjs');
+function snapshot(){
+  const ctx=open();
+  try{return library.snapshot(ctx)}finally{ctx.db.close()}
+}
+function label(m){
+  return m.event.boss.name.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+}
+function offlineCode(name,m){
+  if(name!=='src/bookdata.js')return read(name);
+  return require('./ai/season.cjs').offline(m).replace(/"pages":\[[^\]]*\]/g,'"pages":[]');
+}
+function buildHistory({m,records,parameters,highlights}=snapshot()) {
   // Wrap each distinct archived CommonJS module once. Normalize LF before computing the inline hash.
   const paths = [...new Set(Object.values(sources))];
   const init = paths
@@ -45,22 +56,62 @@ function buildHistory() {
     init,
     'const engines={' + map + '};',
     'engines.solo=(data,slot,expanded)=>engines.T15(data,slot,expanded,true);',
-    ...[
-      'history/data.js',
-      'history/core.js',
-      'src/planner.js',
-      'src/teams.js',
-      'history/archive.js',
-    ].map(read),
+    read('history/data.js'),read('history/core.js'),
+    ...(highlights.length?require('./build.cjs').core:['src/battle.js','src/planner.js','src/names.js','src/teams.js'])
+       .map(name=>offlineCode(name,m)),
+    read('history/archive.js'),
   ].join('\n;\n');
   const style = read('history/archive.css');
   if (/<\/(?:script|style)\b/i.test(code + style)) throw Error('Unexpected closing tag');
   const sha = createHash('sha256').update(code).digest('base64');
   return read('history/archive.html')
     .replace('/*CSS*/', () => style)
-    .replace('__PAYLOAD__', () => JSON.stringify(readDeck()).replaceAll('<', '\\u003c'))
+    .replace('__BOSS__',()=>label(m))
+    .replace('__PAYLOAD__', () => JSON.stringify({records,parameters,highlights}).replaceAll('<', '\\u003c'))
     .replace("script-src 'unsafe-inline'", () => "script-src 'sha256-" + sha + "'")
     .replace('<!--ARCHIVE_CODE-->', () => '<script>' + code + '</script>')
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->');
 }
+function buildFailures({m,failures}) {
+  const code = [...require('./build.cjs').core,'history/failures.js'].map(name=>offlineCode(name,m)).join('\n;\n');
+  const payload = JSON.stringify(failures).replaceAll('<','\\u003c');
+  if (/<\/script\b/i.test(code)) throw Error('Unexpected closing tag in source');
+  const html=read('history/failures.html');
+  const prefix=m.benchmark.ref==='R16'?'第 16 套的 ':'本期基準 ';
+  const stats=path.join(dataRoot,'seasons/current/stats.html');
+  return html.replace('<!--STATS-->',()=>fs.existsSync(stats)?read(stats).trim():'')
+    .replace('__BOSS__',()=>label(m))
+    .replace('__BASELINE__',()=>prefix+(m.benchmark.total-m.event.boss.hp).toLocaleString('zh-TW'))
+    .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->')
+    .replace('/*CSS*/', () => read('history/archive.css'))
+    .replace("'__HASH__'", () => "'sha256-"+createHash('sha256').update(code).digest('base64')+"'" )
+    .replace('__DATA__', () => payload)
+    .replace('/*JS*/', () => code);
+}
+function pages(check){
+  const ctx=open(undefined,true);
+  try{
+    engine(ctx);
+    // Publish both HTML snapshots from the same committed set of replay IDs.
+    return transaction(ctx.db,()=>{
+      const view=library.snapshot(ctx),result={};
+      for(const [file,build] of [['Tide-History.html',buildHistory],['Tide-Failures.html',buildFailures]]){
+        const data=build(view), dest=path.join(dataRoot,file);
+        if(check){
+          if(read(dest)!==data)throw Error('Rebuild '+file+' with node tools/history.cjs build');
+        }else{
+          const tmp=dest+'.'+process.pid+'.tmp';
+          fs.writeFileSync(tmp,data);
+          fs.renameSync(tmp,dest);
+        }
+        result[file]=Buffer.byteLength(data);
+      }
+      return result;
+    });
+  }finally{ctx.db.close()}
+}
 module.exports = { buildHistory, enginesForNode, readDeck };
+if (require.main === module) {
+  try { console.log(JSON.stringify(['build','check'].includes(process.argv[2]) ? pages(process.argv[2]==='check') : require('./ai/archive.cjs').main(process.argv.slice(2)))); }
+  catch (e) { console.error(JSON.stringify({error:e.message})); process.exitCode=1; }
+}

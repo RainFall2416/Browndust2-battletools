@@ -9,7 +9,7 @@ function drawTideChart(plan, result) {
   canvas.width = cols * w + (cols + 1) * gap;
   canvas.height = 188 + (h + gap) * Math.ceil(result.turns.length / cols);
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw Error('无法生成图片，请使用打印功能');
+  if (!ctx) throw Error('無法生成圖片，請使用列印功能');
   const mint = '#62e4c5',
     white = '#e8f2ff',
     gray = '#a1b9d2',
@@ -40,30 +40,30 @@ function drawTideChart(plan, result) {
     }
     ctx.fillText(text, x, y);
   }
-  const num = (v) => v.toLocaleString('zh-CN');
+  const num = (v) => v.toLocaleString('zh-TW');
   rect(0, 0, canvas.width, canvas.height, '#091422', null, 0);
   const space = canvas.width - 2 * gap;
   print(
     '潮 汐   /   T I D E     ·     ' +
-      (plan.mode === 'guild' ? '公会联合战' : '魔兽追踪者') +
-      '     /     自由排轴',
+      (plan.mode === 'guild' ? '公會聯合戰' : '魔獸追蹤者') +
+      '     /     自由排軸',
     gap + 4,
     39,
     21,
     mint
   );
   print(plan.name, gap, 91, 39, white, space - 180, 750);
-  print(result.turns.length + ' 轮', canvas.width - gap, 88, 29, white, 165, 700, 'right');
+  print(result.turns.length + ' 輪', canvas.width - gap, 88, 29, white, 165, 700, 'right');
   print(
     plan.enemy +
-      '    ·    全轴估算 ' +
+      '    ·    全軸估算 ' +
       num(result.total) +
       '    ·    ' +
       (result.errors
-        ? result.errors + ' 处冲突，仅供试排'
+        ? result.errors + ' 處衝突，僅供試排'
         : result.kill
-          ? '预计 T' + result.kill + ' 击杀，超杀 ' + num(result.killDamage - plan.hp)
-          : '预计剩余 ' + num(plan.hp - result.total)),
+          ? '預估 T' + result.kill + ' 擊殺，溢出傷害 ' + num(result.killDamage - plan.hp)
+          : '預估剩餘 ' + num(plan.hp - result.total)),
     gap,
     130,
     22,
@@ -71,7 +71,7 @@ function drawTideChart(plan, result) {
     space
   );
   print(
-    '右侧为第 1 列。红色实框为受击，虚框为首领其余覆盖。简化直伤估算，未验证生存。',
+    '右側為第 1 列。紅色實框為受擊，虛框為首領其餘覆蓋。簡化直傷估算，存活狀態請依實戰確認。',
     gap,
     163,
     18,
@@ -85,9 +85,9 @@ function drawTideChart(plan, result) {
     ctx.translate(gap + (n % cols) * (w + gap), 188 + Math.floor(n / cols) * (h + gap));
     rect(0, 0, w, h, '#122337', v.problems.length ? '#a65467' : '#294057', 18);
     print('T' + v.t, 24, 48, 32, mint, 78, 700);
-    print(r.hero ? Tide.heroes[r.hero] : '我方行动', 114, 46, 22, white, 262, 700);
+    print(r.hero ? Tide.heroes[r.hero] : '我方行動', 114, 46, 22, white, 262, 700);
     print(
-      'T' + (v.t + 1) + '  ' + (r.boss || '无指定首领行动'),
+      'T' + (v.t + 1) + '  ' + (v.boss || r.boss || '無指定首領行動'),
       w - 24,
       46,
       22,
@@ -110,7 +110,7 @@ function drawTideChart(plan, result) {
       const x = 535 + (width === 3 ? 68 : 0) + (width - 1 - (k % width)) * 68,
         y = 80 + Math.floor(k / width) * 68;
       const j = v.rows.findIndex((row) => r.pos[row.i] === k),
-        hit = r.area.includes(k),
+        hit = (v.area || r.area).includes(k),
         row = v.rows[j];
       rect(x, y, 62, 62, row ? '#18444a' : '#0f1e2e', hit ? red : row ? mint : '#314861', 9, !row);
       if (row) {
@@ -118,15 +118,15 @@ function drawTideChart(plan, result) {
         print(j + 1, x + 55, y + 56, 15, gold, 16, 700, 'right');
       } else print(Tide.nameAt(plan, k), x + 31, y + 36, 15, gray, 50, 500, 'center');
     }
-    print('累计  ' + num(v.total), 536, 454, 21, white, 336, 650);
+    print('累計  ' + num(v.total), 536, 454, 21, white, 336, 650);
     print(
       '可用 ' +
         v.start +
-        '   −   预付 ' +
+        '   −   預付 ' +
         v.spent +
         '   +   回收 ' +
         v.gain +
-        '   →   行动后 ' +
+        '   →   行動後 ' +
         v.end +
         ' SP',
       24,
@@ -139,8 +139,8 @@ function drawTideChart(plan, result) {
     print(
       v.problems.join(' / ') ||
         (v.purged.length
-          ? '驱散 · ' + v.purged.map((i) => plan.units[i].name).join('、')
-          : '本轮直伤 ' + num(v.damage) + '  ·  附加 ' + num(v.extra) + '  ·  连锁 ' + v.links),
+          ? '驅散 · ' + v.purged.map((i) => plan.units[i].name).join('、')
+          : '本輪 ' + num(v.roundDamage) + '  ·  持續 ' + num(v.dot) + '  ·  連鎖 ' + v.links),
       24,
       546,
       19,

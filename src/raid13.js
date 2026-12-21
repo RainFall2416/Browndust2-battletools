@@ -507,8 +507,7 @@ function createRaid13(data, slot = 0, expanded = true) {
         dream,
       ])
         arr.fill(0);
-      let debt = 0,
-        queen = 0,
+      let queen = 0,
         dBonus = 0,
         hBonus = 0,
         lBonus = 0,
@@ -625,10 +624,6 @@ function createRaid13(data, slot = 0, expanded = true) {
           returns += refund[k];
         }
         if (second && second.skill) mana--;
-        if (mana < 0 && o.lab) {
-          debt -= mana;
-          mana = 0;
-        }
         if (mana < 0)
           return o.diagnostic && log
             ? {
@@ -1507,7 +1502,7 @@ function createRaid13(data, slot = 0, expanded = true) {
         moon,
         mana,
         ready: Array.from(ready),
-        debt,
+        debt: 0,
         d8,
         d9,
         d10,

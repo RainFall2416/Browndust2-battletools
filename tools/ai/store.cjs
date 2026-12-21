@@ -1,0 +1,148 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const {root,active,home,archived,seasonDir,read,parse,hash,json,check,safe,catalog,database,transaction}=require('./catalog.cjs');
+const files=['season.json','representatives.json','loadouts.json','plans.jsonl'];
+const engineFiles=['battle','book','names','planner','squad','sixteen','teams','axis','raid15','raid13'].map(n=>'src/'+n+'.js')
+  .concat('src/runtime.cjs','tools/raid-search.cjs','tools/raid-review.cjs','history/data.js','history/core.js',
+    ...fs.readdirSync(path.join(root,'history/models')).sort().map(n=>'history/models/'+n));
+function lock(dir,catalogHash){
+  return {catalog:catalogHash,engine:hash(engineFiles.map(name=>read(path.join(root,name)))),
+    inputs:Object.fromEntries(files.map(file=>[file,hash(read(path.join(dir,file)))]))};
+}
+function idSort(id){return id[0]==='F'?Number(id.slice(1)):0}
+function inputKey(data) {
+  // The codec fixes the skill order, potentials, training and all raid constants.
+  // Turn arrays are positional. Sort only object fields whose order is insignificant.
+  const {ref,profile={},allCrit=true,shield,units}=data;
+  return hash([ref,profile.weapon??null,profile.gloves??null,allCrit,shield,units]);
+}
+const exact=(base,turns)=>hash(base+json(turns));
+const route=d=>hash([d.units.map(u=>u[0]),d.turns]);
+function insert(db,entry){
+  const {id,rule,tier,target,total,needed,kill,data,...meta}=entry;
+  const key=exact(inputKey(data),data.turns);
+  db.prepare('INSERT INTO plan VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(id,idSort(id),rule,target,tier,data.units.length-7,+(data.allCrit!==false),total,needed,kill,key,route(data),json(meta),json(data));
+  return key;
+}
+function createSchema(db) {
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS meta(scope TEXT PRIMARY KEY);'+
+    'CREATE TABLE IF NOT EXISTS boss(id TEXT PRIMARY KEY,manifest TEXT NOT NULL,version_lock TEXT NOT NULL);'+
+    'CREATE TABLE IF NOT EXISTS representative(num INTEGER PRIMARY KEY,body TEXT NOT NULL);'+
+    'CREATE TABLE IF NOT EXISTS replay_parameters(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL);'+
+    'CREATE TABLE IF NOT EXISTS plan(id TEXT PRIMARY KEY,num INTEGER,rule TEXT,target INTEGER,tier TEXT,et INTEGER,crit INTEGER,total INTEGER,needed INTEGER,kill INTEGER,exact TEXT,route TEXT,meta TEXT,data TEXT);'+
+    'CREATE UNIQUE INDEX IF NOT EXISTS identity ON plan(rule,exact);'+
+    'CREATE INDEX IF NOT EXISTS rank ON plan(rule,target,tier,et,crit,total DESC,num,id);'+
+    'CREATE TABLE IF NOT EXISTS job(id TEXT PRIMARY KEY,seed TEXT,params TEXT,owner TEXT,expires INTEGER,checkpoint TEXT);'+
+    'CREATE TABLE IF NOT EXISTS seen(k BLOB PRIMARY KEY,owner TEXT) WITHOUT ROWID;'+
+    'CREATE TABLE IF NOT EXISTS run_t13(batch TEXT PRIMARY KEY,stream INTEGER UNIQUE,requested INTEGER,budget INTEGER);'+
+    'CREATE TABLE IF NOT EXISTS trials_t13(batch TEXT,round INTEGER,record TEXT,PRIMARY KEY(batch,round)) WITHOUT ROWID');
+  db.exec(`CREATE VIEW IF NOT EXISTS replay_results AS
+    WITH trials AS (
+      SELECT t.batch,t.round,t.record,json_extract(t.record,'$.exact') AS fingerprint
+      FROM trials_t13 t JOIN run_t13 USING(batch)
+    )
+    SELECT id,num,target,total,needed,kill,exact,kill=target AND total>=needed AS won
+    FROM plan p WHERE num>0 OR NOT EXISTS(SELECT 1 FROM trials WHERE fingerprint=p.exact)
+    UNION ALL
+    SELECT json_extract(record,'$.id'),0,13,json_extract(record,'$.total'),json_extract(record,'$.needed'),
+      json_extract(record,'$.kill'),fingerprint,
+      json_extract(record,'$.kill')=13 AND json_extract(record,'$.total')>=json_extract(record,'$.needed')
+    FROM trials`);
+}
+function indexDeck(db,dir){
+  const {records,parameters}=parse(path.join(dir,'representatives.json'));
+  db.prepare('INSERT INTO replay_parameters VALUES(1,?)').run(json(parameters));
+  const put=db.prepare('INSERT INTO representative VALUES(?,?)');
+  records.forEach((r,i)=>put.run(i+1,json(r)));
+}
+function deck(db){
+  const records=db.prepare('SELECT body FROM representative ORDER BY num').all().map(r=>JSON.parse(r.body));
+  const parameters=JSON.parse(db.prepare('SELECT body FROM replay_parameters WHERE id=1').get().body);
+  return {records,parameters};
+}
+function indexHistory(db,dir,scope,manifest){
+  const rows=read(path.join(dir,'plans.jsonl')).trim();
+  const units=parse(path.join(dir,'loadouts.json'));
+  const add=db.prepare('INSERT OR IGNORE INTO seen VALUES(?,NULL)');
+  for(const line of rows?rows.split('\n'):[]){
+    const c=JSON.parse(line);
+    c.data.units=c.data.units.map(i=>units[i]);
+    check(c.needed===goal(manifest,c.target),'門檻不一致 '+c.id);
+    const key=insert(db,c);
+    if(c.rule===manifest.rule)add.run(Buffer.from(key,'hex'));
+  }
+  db.prepare('INSERT INTO meta VALUES(?)').run(scope);
+}
+function goal(m,target){
+  check(target===13||target===15,'目標只支援 13 或 15');
+  return target===13?m.event.boss.hp:m.benchmark.total+1;
+}
+function open(id,verify=false){
+  const dir=seasonDir(id), m=parse(path.join(dir,'season.json'));
+  check(m.engine==='water-v1'&&m.rule==='carry71'&&(!id||id===m.id),'不支援的期別、引擎或規則');
+  const pinned=parse(path.join(dir,'lock.json'));
+  const scope=hash(pinned);
+  const folder=dir===active?home('current',m.id):path.dirname(dir);
+  const frozen=folder===archived(m.id);
+  const file=path.join(folder,'boss.sqlite');
+  check(dir!==active||!fs.existsSync(archived(m.id)),'此期別已封存，請用 season-activate 回復或指定新的期別 ID');
+  const db=database(file,frozen);
+  try {
+    if(!frozen)createSchema(db);
+    const current=()=>db.prepare('SELECT scope FROM meta').get()?.scope;
+    check(hash(read(path.join(dir,'season.json')))===pinned.inputs['season.json'],'期別設定被修改，請新建期別');
+    const hasDeck=()=>db.prepare('SELECT 1 FROM replay_parameters WHERE id=1').get();
+    check(!current()||current()===scope,'此首領庫已綁定其他版本，請建立新期別');
+    if(!current()||!hasDeck()||verify){
+      const cat=catalog(m.catalog);
+      try{check(json(lock(dir,cat.digest))===json(pinned),'資料或引擎與期別鎖定版本不符，請還原或建立新版')}
+      finally{cat.db.close()}
+      if(!frozen)transaction(db,()=>{
+        if(!current())indexHistory(db,dir,scope,m);
+        if(!hasDeck())indexDeck(db,dir);
+      });
+    }
+    check(current()===scope,'版本不符');
+    if(!frozen&&!db.prepare('SELECT 1 FROM boss').get())
+      db.prepare('INSERT OR IGNORE INTO boss VALUES(?,?,?)').run(m.id,json(m),json(pinned));
+    const row=db.prepare('SELECT * FROM boss WHERE id=?').get(m.id);
+    check(row&&row.manifest===json(m)&&row.version_lock===json(pinned),'首領資料與版本不符');
+    return {m:JSON.parse(row.manifest),scope,dir,db,pinned,folder,file,frozen};
+  }catch(e){db.close();throw e}
+}
+function get(db,id){
+  const r=db.prepare('SELECT * FROM plan WHERE id=?').get(id);
+  if(!r&&/^X[a-f0-9]{8}-\d+$/.test(id)&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='trials_t13'").get()){
+    const [prefix,n]=id.slice(1).split('-');
+    const matches=db.prepare("SELECT record FROM trials_t13 WHERE batch LIKE ? AND round=?").all(prefix+'-%',+n);
+    check(matches.length===1,'查無此測試軸或編號不唯一 '+id);
+    const row=JSON.parse(matches[0].record);
+    check(row.id===id,'批次編號不符');
+    return {...row,meta:{damage:row.damage}};
+  }
+  check(r,'本期無此方案 '+id);
+  return {...r,meta:JSON.parse(r.meta),data:JSON.parse(r.data)};
+}
+function best(db,m,{target,tier,et,crit,limit=3}){
+  check([13,15].includes(target)&&[1,2].includes(et)&&[0,1].includes(crit)&&Number.isInteger(limit)&&limit>0&&limit<=16,'請確認 target/et/crit/limit');
+  check(['standard','weapon','gloves','both','crossWG','crossGW','partial'].includes(tier),'配裝類型不明');
+  const q=db.prepare('SELECT id,total,needed-total gap,kill,route FROM plan WHERE rule=? AND target=? AND tier=? AND et=? AND crit=? ORDER BY total DESC,num,id');
+  const seen=new Set(), result=[];
+  for(const {route,...r} of q.iterate(m.rule,target,tier,et,crit)){
+    if(!seen.has(route)){seen.add(route);result.push(r)}
+    if(result.length===limit)break;
+  }
+  return result;
+}
+function engine({m,pinned}){
+  const cat=catalog(m.catalog);
+  try{
+    check(cat.digest===pinned.catalog,'圖鑑鎖定版本不符');
+    require('../../src/runtime.cjs').use(cat.load(m.event));
+  }finally{cat.db.close()}
+  return {...require('../raid-search.cjs'),...require('../raid-review.cjs')};
+}
+module.exports={open,engine,best,get,insert,goal,lock,inputKey,exact,route,deck};

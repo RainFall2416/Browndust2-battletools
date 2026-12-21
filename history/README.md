@@ -1,4 +1,12 @@
-# 历代排轴馆
+# 歷代排軸館
+
+在根目錄用 Node.js 24 執行 `npm run history:build`，開啟 `Tide-History.html` 或 `Tide-Failures.html`。兩頁使用當期同一份 SQLite 快照。當期 CLI 搜尋完成後有新重播就自動更新。重新整理頁面可載入新紀錄。
+
+- 「本期成績」可看達標、新高、種子提升，點回合重播、核對及匯出。R 是代表案例，F 是建庫時收錄的方案，C 是搜尋改善，X 是專項驗收，M 是組合試算。種子提升只代表優於原起點。T13 在我方回合結束時擊殺才達標。T15 需擊殺並超過基準。尚未達標的改善也保留於失敗歷史。
+- 「失敗歷史」每條已完成且可重播的未達標輸入只列一次，包含已擊殺但未刷新 T15 基準的情況。可用編號、技能、角色搜尋。提案、初篩失敗和不合法組合不當成完整重播。
+- water-001 保留全部 16 個代表案例，其中 13 個為有效歷代擊殺。R3 是作廢案例，R14 與 R15 未擊殺。舊規則只供重播。下文的對照只適用這一期。
+
+## water-001 歷代示範
 
 在[发行页](https://github.com/accleracter/Browndust2-battletools/releases/tag/v0.3.0)下载 `Tide-History.html`，用桌面浏览器打开即可离线播放。默认定位在第 16 条的 T15。点「重播」回到 T1，左右键切换回合，上下键切换方案，空格暂停或继续。
 
@@ -20,11 +28,12 @@
 - 「面板试算」修改魔法力、暴率和暴伤，保留原行动与站位。它不验证装备可达性，也不会重新生成原始全队生存表。部分旧版本没有记录逐人驱散或生存明细。
 - 「导出排轴」导出原轴的自由编辑草稿。请使用 0.3 或更新版本导入。自由模式的首领行动、命中部位、兰斯洛特伤害和特殊机制仍需手动核对。
 
-## 源码与回归
+## 資料庫與重播核對
 
-从仓库根目录运行 `node tools/build.cjs`，即可用本仓库内容重新生成两个页面。用 `node tools/build.cjs --check` 比对已提交的 HTML，用 `node --test test/history.test.cjs` 重跑全部归档。构建无需访问游戏、外部站点或作者的工作目录。
-
-- [records.json](records.json) 只保留这 16 个案例的输入与核算基准。每轮的 `order` 按实际出手顺序排列，每项依次为角色编号、技能编号、爆发级别、格号、消耗 SP 和该次伤害。格号按 A1 至 E5 编为 0 至 24，棋盘每行从左到右显示 5 至 1。二号机单列为 `second`。
-- [parameters.json](parameters.json) 存放这些计算用到的首领、双核和技能数值。[data.js](data.js) 将编号展开，并隔离旧版女王冷却。[core.js](core.js) 负责站位、行动还原及逐轮核算。
+- `node tools/history.cjs success` 和 `node tools/history.cjs failures` 分別列出達標和未達標摘要。資料來自首領庫，沒有舊 JSON 檢索或還原步驟。
+- `node tools/history.cjs verify` 逐筆核對原始代表軸、成功與失敗的完整重播。單筆可用 `--season water-001 --id R16`，封存庫唯讀。
+- `node tools/history.cjs export --id F680` 驗證後輸出至 `private/exports/<期別>`，不覆蓋已有檔案。R 代表軸用原排軸館的匯出按鈕。
+- `node tools/history.cjs audit --id 批次ID` 驗證 challenge 新軸批次。用 `npm run history:check` 核對本機離線頁是否最新。
+- 代表軸與參數來自 representative 和 replay_parameters。每輪 order 存角色、技能、爆發、格號、SP 與傷害。[data.js](data.js) 展開編號，[core.js](core.js) 負責還原和核算。
 - [models](models/) 保留早期规则快照。引擎编号标记规则实现，可由多个版本复用。后期 T13、T15 与单 ET 方案复用 [raid13.js](../src/raid13.js) 和 [raid15.js](../src/raid15.js)。
 - [archive.html](archive.html) 是构建模板，交互和样式分别在 [archive.js](archive.js)、[archive.css](archive.css) 中。修改后从源码重新构建。

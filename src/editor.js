@@ -13,9 +13,9 @@
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;')
       .replaceAll("'", '&#39;');
-  const num = (n) => n.toLocaleString('zh-CN', { maximumFractionDigits: 2 }),
+  const num = (n) => n.toLocaleString('zh-TW', { maximumFractionDigits: 2 }),
     fmt = (n) =>
-      n >= 1e8 ? (n / 1e8).toFixed(2) + ' 亿' : n >= 1e4 ? (n / 1e4).toFixed(1) + ' 万' : num(n);
+      n >= 1e8 ? (n / 1e8).toFixed(2) + ' 億' : n >= 1e4 ? (n / 1e4).toFixed(1) + ' 萬' : num(n);
   const btn = (a, label, key = '', cls = '', other = '') =>
     `<button type="button" data-act="${a}" data-k="${key}" class="${cls}" ${other}>${label}</button>`;
   const opts = (pairs, val) =>
@@ -33,10 +33,11 @@
     `<label>${label}<select data-f="${path}">${opts(Object.entries(values), v)}</select></label>`;
   const box = (path, label, v) =>
     `<label class="check"><input type="checkbox" data-f="${path}" ${v ? 'checked' : ''}>${label}</label>`;
-  const key = 'tide.free.v1',
+  const key = 'tide.route16.v1',
     history = [],
     future = [];
-  let p = T.clean(D.example()),
+  let previousDraft;
+  let p = TideSixteen.preset(),
     n = 0,
     focus = 0,
     enemy = false,
@@ -51,12 +52,13 @@
     pitch,
     storageBad = false;
   try {
+    previousDraft = localStorage.getItem('tide.free.v1');
     const old = localStorage.getItem(key);
     if (old && old.length < 3e6) p = T.clean(JSON.parse(old));
   } catch {
     storageBad = true;
   }
-  const modeName = () => (p.mode === 'guild' ? '公会联合战' : '魔兽追踪者');
+  const modeName = () => (p.mode === 'guild' ? '公會聯合戰' : '魔獸追蹤者');
   function toast(s) {
     $('toast').textContent = s;
     clearTimeout(toastTimer);
@@ -64,9 +66,9 @@
   }
   function store() {
     try {
-      localStorage.setItem(key, JSON.stringify(p));
+      localStorage.setItem(key, JSON.stringify(T.recorded(p)));
       storageBad = false;
-      saved = '已自动保存';
+      saved = '已自動儲存';
     } catch {
       storageBad = true;
     }
@@ -109,7 +111,7 @@
     const { i, a, cost, s, b } = row,
       u = p.units[i];
     const choices = [
-      [-1, '待机'],
+      [-1, '待機'],
       [0, '普攻'],
       ...u.skills.map((x, k) => [
         k + 1,
@@ -121,18 +123,18 @@
     ];
     const line = row.issues.length ? 'conflict' : i === focus ? 'selected' : '';
     return `<tr class="${line}" data-row="${i}">
-    <td><div class="rank"><span draggable="true" data-drag="order" data-index="${i}" title="拖动调整顺序">⠿ <b>${j + 1}</b></span><span class="arrows">
+    <td><div class="rank"><span draggable="true" data-drag="order" data-index="${i}" title="拖曳調整順序">⠿ <b>${j + 1}</b></span><span class="arrows">
     ${btn('up', '▴', i, 'tiny', `aria-label="上移${title(i)}" ${j ? '' : 'disabled'}`)}
     ${btn('down', '▾', i, 'tiny', `aria-label="下移${title(i)}" ${j + 1 === turn.rows.length ? 'disabled' : ''}`)}</span></div></td>
-    <td>${btn('pick', token(i) + `<span>${title(i)}<small>${T.nameAt(p, r.pos[i])}${row.hit ? ' · 受击' : ''}${row.purged ? ' · 驱散' : ''}</small></span>`, i, 'pick', `title="选中并查看${title(i)}"`)}</td>
+    <td>${btn('pick', token(i) + `<span>${title(i)}<small>${T.nameAt(p, r.pos[i])}${row.hit ? ' · 受擊' : ''}${row.purged ? ' · 驅散' : ''}</small></span>`, i, 'pick', `title="選擇並查看${title(i)}"`)}</td>
     <td><select class="cast" data-set="skill" data-i="${i}" aria-label="${title(i)}的技能">${opts(choices, a.id)}</select></td>
-    <td><select class="fire" data-set="burst" data-i="${i}" aria-label="${title(i)}的爆发" ${s.max ? '' : 'disabled'}>${opts(
+    <td><select class="fire" data-set="burst" data-i="${i}" aria-label="${title(i)}的爆發" ${s.max ? '' : 'disabled'}>${opts(
       T.range(s.max + 1).map((l) => [l, l ? 'L' + l : '—']),
       b
     )}</select></td>
-    <td class="sp" title="登场 ${row.fee} · 减费 ${row.cut} · 回收 ${row.gain}">${cost}${row.gain ? `<small>+${row.gain}</small>` : ''}</td>
-    <td class="cd">${row.issues.length ? '冲突' : row.free ? '变身' : row.next ? 'T' + row.next : '—'}</td>
-    <td class="right">${btn('hit', row.links ? `${fmt(row.damage)}<small>${a.parts} 部位 · ${row.links} 链</small>` : '辅助', i, 'hit', `title="设置命中部位或查看增益"`)}</td>
+    <td class="sp" title="登場 ${row.fee} · 減費 ${row.cut} · 回收 ${row.gain}">${cost}${row.gain ? `<small>+${row.gain}</small>` : ''}</td>
+    <td class="cd">${row.issues.length ? '衝突' : row.free ? '變身' : row.next ? 'T' + row.next : '—'}</td>
+    <td class="right">${btn('hit', turn.blocked?'未執行':row.links ? `${fmt(row.damage)}<small>${row.parts.length} 部位 · ${row.links} 連鎖</small>` : '輔助', i, 'hit', `title="設定命中部位或檢視增益"`)}</td>
   </tr>`;
   }
   function tileBoard(r, turn, chosen) {
@@ -144,20 +146,23 @@
         j = turn.rows.findIndex((x) => x.i === who),
         live = j !== -1;
       const selected = live && who === focus,
+        aura = !enemy && chosen?.auras.some(a => a.cells.includes(k)),
         covered = !enemy && chosen?.cells.has(k),
-        danger = r.area.includes(k);
+        danger = (turn.area||r.area).includes(k);
       const classes = [
         'tile',
         danger ? 'danger' : '',
         live && danger ? 'struck' : '',
         covered ? 'covered' : '',
+        aura ? 'aura' : '',
         selected ? 'chosen' : '',
       ].join(' ');
       const label =
         T.nameAt(p, k) +
         (live ? ' ' + p.units[who].name : '') +
-        (danger ? ' 受击' : '') +
-        (covered ? ' 已覆盖' : '');
+        (danger ? ' 受擊' : '') +
+        (aura ? ' 光環範圍' : '') +
+        (covered ? ' 已覆蓋' : '');
       grid += btn(
         'tile',
         `<small>${T.nameAt(p, k)}</small>${live ? token(who) + `<em>${j + 1}</em>` : ''}`,
@@ -178,38 +183,41 @@
     const chosen = turn.rows.find((x) => x.i === focus),
       covered = chosen ? [...chosen.targets].map(title) : [];
     const issues = turn.problems.length ? turn.problems : [];
+    const actual = res.native16 && TideSixteen.measurement(p, n);
     const verdict = res.errors
-      ? res.errors + ' 处冲突'
+      ? res.errors + ' 處衝突'
       : res.kill
-        ? '预计 T' + res.kill + ' 击杀'
-        : '预计剩余 ' + fmt(p.hp - res.total);
+        ? '預估 T' + res.kill + ' 擊殺'
+        : '預估剩餘 ' + fmt(p.hp - res.total);
     const at = turn.rows.length;
     const sc = app.querySelector('.scroll')?.scrollLeft || 0;
     const timelineX = $('timeline')?.scrollLeft || 0;
     app.innerHTML = `
    <div class="sub">
-   <div><div class="kicker">${modeName()}　/　${esc(p.enemy)}　·　${p.units.length} 人</div>
-   ${btn('settings', esc(p.name) + ' <span>✎</span>', '', 'name', 'title="编辑方案与战斗参数"')}</div>
-   <div class="tools"><small>${storageBad ? '本地保存不可用，请导出' : saved || '本机草稿'}</small>
-     ${btn('undo', '↶', '', 'icon', `title="撤销" aria-label="撤销" ${history.length ? '' : 'disabled'}`)}${btn('redo', '↷', '', 'icon', `title="重做" aria-label="重做" ${future.length ? '' : 'disabled'}`)}
-     ${btn('team', '编队与技能')}${btn('settings', '战斗设置')}${btn('overview', '整轴总览', '', 'accent')}
+   <div><div class="kicker">${res.native16?(p.units.length===8?'單 ET 專項複算 · ':'雙 ET 專項複算 · '):res.fallback?'自由試算 · ':''}${modeName()}　/　${esc(p.enemy)}　·　${p.units.length} 人</div>
+   ${btn('settings', esc(p.name) + ' <span>✎</span>', '', 'name', 'title="編輯方案與戰鬥參數"')}</div>
+   <div class="tools"><small>${storageBad ? '無法在本機儲存，請匯出' : saved || '本機草稿'}</small>
+     ${btn('undo', '↶', '', 'icon', `title="復原" aria-label="復原" ${history.length ? '' : 'disabled'}`)}${btn('redo', '↷', '', 'icon', `title="重做" aria-label="重做" ${future.length ? '' : 'disabled'}`)}
+     ${previousDraft?btn('previousDraft','載入舊草稿','','link'):''}${btn('team', '編隊與技能')}${btn('settings', '戰鬥設定')}${btn('overview', '排軸總覽', '', 'accent')}
    </div></div>
+   ${res.fallback?'<div class="alert">目前配置超出第 16 套專項引擎的適用範圍，以下為自由試算。蘭斯洛特傷害與血量階段未套用。</div>':''}
+   ${res.native16&&res.errors&&!turn.problems.length?'<div class="alert">'+esc(res.turns.find(v=>v.problems.length).problems.join('　'))+'。累計傷害只計入可執行的回合。</div>':''}
    <section class="stats">
     <div><small>T${t}　可用 SP</small><b>${turn.start}<span> / ${p.cap}</span></b></div>
-    <div class="${turn.spent > turn.start ? 'bad' : ''}"><small>预付 · 行动回收</small><b>−${turn.spent}<span class="mint"> +${turn.gain}</span></b></div>
-    <div><small>行动后 → 下轮</small><b>${turn.end}<span> → ${turn.next}</span></b></div>
-    <div><small>本轮连锁 · 直伤估算</small><b>${turn.links}<span> / ${fmt(turn.damage)}</span></b></div>
-    <div title="全轴 ${num(res.total)} · ${verdict}"><small>${res.kill && !res.errors ? '击杀动作超杀' : '全轴估算'} · ${verdict}</small><b class="${res.errors ? 'warn' : 'mint'}">${fmt(res.kill && !res.errors ? res.killDamage - p.hp : res.total)}</b></div>
+    <div class="${turn.spent > turn.start ? 'bad' : ''}"><small>預付 · 行動回收</small><b>−${turn.spent}<span class="mint"> +${turn.gain}</span></b></div>
+    <div><small>行動後 → 下輪</small><b>${turn.blocked?'—':turn.end}<span> → ${turn.blocked?'—':turn.next}</span></b></div>
+    <div><small>本輪連鎖 · 當輪預估傷害</small><b>${turn.links}<span> / ${fmt(turn.roundDamage)}</span></b></div>
+    <div title="全軸 ${num(res.total)} · ${verdict}"><small>${res.kill && !res.errors ? '擊殺時溢出傷害' : '全軸估算'} · ${verdict}</small><b class="${res.errors ? 'warn' : 'mint'}">${fmt(res.kill && !res.errors ? res.killDamage - p.hp : res.total)}</b></div>
    </section>
-   <div class="strip"><div id="timeline">${res.turns.map((z, k) => btn('turn', `<b>T${z.t}</b> <small>${z.problems.length ? '! ' + z.problems.length + ' 处' : '余 ' + (z.start - z.spent)}</small>`, k, 'turn ' + (z.problems.length ? 'error ' : '') + (n === k ? 'active' : ''), `aria-pressed="${n === k}" title="${esc(z.problems.join(' / ') || '预付后剩余 ' + (z.start - z.spent) + ' SP')}"`)).join('')}</div>
+   <div class="strip"><div id="timeline">${res.turns.map((z, k) => btn('turn', `<b>T${z.t}</b> <small>${z.problems.length ? '! ' + z.problems.length + ' 處' : '餘 ' + (z.start - z.spent)}</small>`, k, 'turn ' + (z.problems.length ? 'error ' : '') + (n === k ? 'active' : ''), `aria-pressed="${n === k}" title="${esc(z.problems.join(' / ') || '預付後剩餘 ' + (z.start - z.spent) + ' SP')}"`)).join('')}</div>
    ${btn('append', '＋', '', 'icon', 'aria-label="追加回合" title="追加回合" ' + (p.rounds.length >= 20 ? 'disabled' : ''))}</div>
    ${
      issues.length
-       ? `<div class="alert">${issues.map(esc).join('　·　')}。后续为假设试算。</div>`
+       ? `<div class="alert">${issues.map(esc).join('　·　')}。後續回合僅供試算。</div>`
        : res.errors
-         ? `<div class="alert">方案有冲突，数值仅供预演。${btn(
+         ? `<div class="alert">方案有衝突，數值僅供預演。${btn(
              'turn',
-             '定位首处冲突 →',
+             '前往第一處衝突 →',
              res.turns.findIndex((x) => x.problems.length),
              'link'
            )}</div>`
@@ -218,38 +226,46 @@
    <div class="columns">
    <div class="stack">
    <section class="card">
-   <div class="bar"><h2>出手顺序 <i>T${t}</i></h2><div class="tools">${btn('copy', '沿用上轮', '', 'link', n ? '' : 'disabled')}${btn('suggest', '试排顺序', '', 'accent', at >= 2 ? '' : 'disabled')}${btn('round', '回合设置')}</div></div>
-   <div class="scroll"><table><thead><tr><th>顺位</th><th>队员</th><th>技能 / 服装</th><th>爆发</th><th>SP</th><th>冷却至</th><th class="right">估算直伤</th></tr></thead>
+   <div class="bar"><h2>出手順序 <i>T${t}</i></h2><div class="tools">${btn('copy', '沿用上輪', '', 'link', n ? '' : 'disabled')}${btn('suggest', '試排順序', '', 'accent', at >= 2 ? '' : 'disabled')}${btn('round', '回合設定')}</div></div>
+   <div class="scroll"><table><thead><tr><th>順位</th><th>隊員</th><th>技能 / 服裝</th><th>爆發</th><th>SP</th><th>冷卻至</th><th class="right">估算直傷</th></tr></thead>
    <tbody>${turn.rows.map((row, j) => rowHtml(row, j, r, turn)).join('')}</tbody></table></div>
-   ${at ? '' : '<div class="empty">先从模板添加队员，或创建自己的角色与技能。</div>'}
-   <div class="foot">${btn('add', '＋ 添加队员', '', 'link', p.units.length >= T.limit(p) ? 'disabled' : '')}<small>${p.units.length}/${T.limit(p)}　拖动顺位或点箭头换序</small>${btn('wipe', '本轮全普攻', '', 'link')}${btn('draft', '试填普攻位', '', 'accent', at ? '' : 'disabled')}</div>
+   ${at ? '' : '<div class="empty">從資料庫新增隊員，或建立自己的角色與技能。</div>'}
+   <div class="foot">${btn('add', '＋ 新增隊員', '', 'link', p.units.length >= T.limit(p) ? 'disabled' : '')}<small>${p.units.length}/${T.limit(p)}　拖曳順位或點箭頭換序</small>${btn('wipe', '本輪全普攻', '', 'link')}${btn('draft', '試填普攻位', '', 'accent', at ? '' : 'disabled')}</div>
    </section>
    <section class="card events">
-   <div class="bar"><h2>回合事件</h2>${btn('round', '编辑事件与备注', '', 'link')}</div>
+   <div class="bar"><h2>回合事件</h2>${btn('round', '編輯事件與備註', '', 'link')}</div>
    <div class="pad">
-   ${p.mode === 'guild' ? `<div class="support"><label>兰斯洛特<select aria-label="兰斯洛特" data-set="hero">${opts(Object.entries(T.heroes), r.hero)}</select></label><small>开场充能估算 ${num(turn.gauge)} / 1000</small></div>` : ''}
-   <div class="event"><b>T${t + 1}</b>　${esc(r.boss) || '未指定首领技能'}　<span>${r.area.length} 格 · 命中 ${turn.rows.filter((x) => x.hit).length} 人${r.clear ? ' · ≥' + r.clear + ' 个增益驱散' : ''}</span></div>
-   ${turn.purged.length ? `<p class="bad">驱散　${turn.purged.map(title).join('、')}</p>` : ''}
+   ${p.mode === 'guild' ? `<div class="support"><label>蘭斯洛特<select aria-label="蘭斯洛特" data-set="hero">${opts(Object.entries(T.heroes).map(([i,x])=>[i,+i?x:'未安排技能']), r.hero)}</select></label><small>開場充能估算 ${Math.floor(turn.gauge/10)}% · ${turn.heroStatus}</small></div>` : ''}
+   <div class="event"><b>T${t + 1}</b>　${esc(turn.boss||r.boss) || '未指定首領技能'}　<span>${(turn.area||r.area).length} 格 · 命中 ${turn.rows.filter((x) => x.hit).length} 人${(turn.clear??r.clear) ? ' · ≥' + (turn.clear??r.clear) + ' 個增益驅散' : ''}</span></div>
+   <p><b>當輪預估傷害　${num(turn.roundDamage)}</b><br>直傷 ${num(turn.damage)}　持續 ${num(turn.dot)}　手填 ${num(turn.extra)}</p>
+   ${actual ? `<p class="event"><b>實戰核對${actual.retry?' · 黛安娜 C5':''}</b>　SP ${actual.start} → ${actual.left}
+   <br>實戰傷害 ${num(actual.damage)}　差額 ${num(Math.abs(turn.roundDamage-actual.damage))}
+   <br>${actual.hp ? '首領剩餘生命 '+num(actual.hp) : 'T'+t+' 通關 · 含溢傷總計 '+num(actual.total)}</p>` : ''}
+   ${turn.blocked?'<p class="bad">未執行本輪。站位與技能為計畫值。</p>':''}
+   ${turn.events.map(e=>'<p>'+esc(e)+'</p>').join('')}
+   <div class="tools">${btn('gearLog',r.completed?'已記錄裝備':'本輪裝備') }${btn('complete',r.completed?'更新本輪裝備紀錄':'完成本輪並記錄裝備','','accent')}</div>
+   ${turn.purged.length ? `<p class="bad">驅散　${turn.purged.map(title).join('、')}</p>` : ''}
    ${r.note ? `<p>${esc(r.note)}</p>` : ''}
    </div></section>
    </div>
    <div class="stack">
    <section class="card">
-    <div class="bar"><h2>站位</h2><div class="switch">${btn('ally', '队友范围', '', enemy ? '' : 'active')}${btn('enemy', '首领覆盖', '', enemy ? 'active' : '')}</div></div>
+    <div class="bar"><h2>站位</h2><div class="switch">${btn('ally', '隊友範圍', '', enemy ? '' : 'active')}${btn('enemy', '首領覆蓋', '', enemy ? 'active' : '')}</div></div>
     <div class="pad">
     ${tileBoard(r, turn, chosen)}
-    ${enemy ? `<div class="foot">点格子标记受击${btn('full', '全屏', '', 'link')}${btn('none', '清空', '', 'link')}</div>` : `<p class="hint">选队员后点格子移动或交换，也可以拖动。<br>青框为技能范围，红色为首领覆盖。</p>`}
+    ${enemy ? `<div class="foot">點格子標記受擊${btn('full', '全選', '', 'link')}${btn('none', '清空', '', 'link')}</div>` : `<p class="hint">先選隊員，再點格子移動或交換，也可以拖曳。<br>青框為技能範圍，紅色為首領覆蓋。</p>`}
     ${
       chosen
-        ? `<div class="focusbar">${token(focus)}<b>${title(focus)}</b>${btn('edit', '编辑技能', focus, 'link')}</div>
-    <p class="hint">${esc(chosen.s.name)}　${covered.length ? '覆盖 ' + covered.join('、') : '无友方范围'}<br>登场费 ${chosen.fee} · 减费 ${chosen.cut} · 行动时 ${chosen.live.length} 个增益</p>
-    ${btn('hit', '命中设置与增益明细 →', focus, 'link')}`
+        ? `<div class="focusbar">${token(focus)}<b>${title(focus)}</b>${btn('edit', '編輯技能', focus, 'link')}${btn('replace', '替換試算', focus, 'link')}</div>
+    <p class="hint">${esc(chosen.s.name)}　${covered.length ? '覆蓋 ' + covered.join('、') : '本次動作無友方範圍'}<br>登場費 ${chosen.fee} · 減費 ${chosen.cut} · 行動時 ${chosen.live.length} 個增益</p>
+    ${chosen.auras.map(a => `<p class="hint aura-note">紫色虛線 · ${esc(a.name)} 光環<br>${T.areas[a.area]} · 持續至 T${a.end-1}<br>生效隊員　${a.targets.map(title).join('、') || '無'}</p>`).join('')}
+    ${btn('hit', '命中設定與增益明細 →', focus, 'link')}`
         : ''
     }
     </div>
    </section>
    </div></div>
-   <p class="fine">自由模式按可编辑参数估算直伤，未自动模拟持续伤害、首领行动与生存。模板面板为练习值。${btn('help', '了解计算规则', '', 'link')}</p>
+   <p class="fine">當輪估算含直傷、持續傷害與手填傷害。受擊需設定首領覆蓋及傷害。${btn('help', '瞭解計算規則', '', 'link')}</p>
   `;
     const line = $('timeline'),
       current = line.querySelector('.active');
@@ -264,21 +280,43 @@
 
   function dialog(label, body, submit = '', wide = false) {
     popup.className = wide ? 'wide' : '';
-    inside.innerHTML = `<div class="bar"><h2 id="dialogTitle">${label}</h2>${btn('close', '×', '', 'icon', 'aria-label="关闭"')}</div><form id="editForm"><div class="content">${body}</div><div class="alert" id="err" hidden></div>${submit ? `<div class="dialogend">${btn('close', '取消')}<button class="primary" type="submit">${submit}</button></div>` : ''}</form>`;
+    inside.innerHTML = `<div class="bar"><h2 id="dialogTitle">${label}</h2>${btn('close', '×', '', 'icon', 'aria-label="關閉"')}</div><form id="editForm"><div class="content">${body}</div><div class="alert" id="err" hidden></div>${submit ? `<div class="dialogend">${btn('close', '取消')}<button class="primary" type="submit">${submit}</button></div>` : ''}</form>`;
     if (!popup.open) popup.showModal();
     inside.querySelector('.content').scrollTop = 0;
-  }
-  function templates() {
-    return `<div class="templates">${D.roster.map((u, k) => btn('template', `<b>${esc(u.name)}</b><small>${u.skills.map((s) => esc(s.name)).join(' / ')}</small>`, k)).join('')}${btn('template', '<b>＋ 从零创建</b><small>自填角色与服装</small>', -1)}</div>`;
   }
   function team() {
     modal = 'team';
     dialog(
-      '编队与技能',
-      `<p>${modeName()}　${p.units.length} / ${T.limit(p)}　可自定义角色，召唤物可指定登场回合。</p>
-  ${p.units.map((u, i) => `<div class="crew">${token(i)}<span><b>${title(i)}</b><small>T${u.join} 登场　${u.skills.length} 套服装</small></span>${btn('edit', '编辑', i)}${btn('replace', '替换', i)}${btn('drop', '移除', i, 'red')}</div>`).join('')}
-  <div class="tools">${btn('add', '＋ 添加队员', '', 'primary', p.units.length >= T.limit(p) ? 'disabled' : '')}${btn('borrow', '从其他方案选人')}</div>`
+      '編隊與技能',
+      `<p>${modeName()}　${p.units.length} / ${T.limit(p)}　可自訂角色，召喚物可指定登場回合。</p>
+  ${p.units.map((u, i) => `<div class="crew">${token(i)}<span><b>${title(i)}</b><small>T${u.join} 登場　${u.skills.length} 套服裝</small></span>${btn('edit', '編輯', i)}${btn('replace', '替換', i)}${btn('drop', '移除', i, 'red')}</div>`).join('')}
+  <div class="tools">${btn('add', '＋ 新增隊員', '', 'primary', p.units.length >= T.limit(p) ? 'disabled' : '')}${btn('borrow', '從其他方案選人')}</div>`
     );
+  }
+  let trialId=0,trialBurst=0;
+  function equipmentEditor(u){
+    const options=[...T.battle.items.values()].filter(x=>!x.characterId||x.character===u.name);
+    return T.battle.parts.map((part,j)=>{
+      const available=options.filter(x=>x.part===part&&(!x.wornOnly||u.equipment.some(y=>y.id===x.weaponId)));
+      const idx=u.equipment.findIndex(y=>T.battle.items.get(y.id)?.part===part);
+      const piece=u.equipment[idx], w=T.battle.items.get(piece?.id);
+      const choice=(key,label,values,selected)=>select('equipment.'+idx+'.'+key,label,selected,Object.fromEntries(values.map(x=>[x.key,(T.battle.labels[x.key]||x.key)+' '+x.value+x.unit])));
+      return `<div class="inputs"><label>${available[0].slot}<select data-equip="${j}">${opts([['','未登錄'],...available.map(x=>[x.weaponId,x.name+(x.fixedRef?' · 魔獸 UR 固定 24 分':'')])],piece?.id||'')}</select></label>
+        ${w?'<label>煉製分數<select data-ref="'+idx+'" '+(w.fixedRef?'disabled':'')+'>'+opts(w.fixedRef?[[24,'固定 24 分']]:[['','沿用角色'],...T.range(25).map(i=>[i,i+' 分'])],w.fixedRef??piece.override??'')+'</select></label>'+choice('main1','主詞條一',w.main1,piece.main1)+choice('main2','主詞條二',w.main2,piece.main2)+[0,1,2].map(k=>`<label>副詞條 ${k+1}<select data-sub="${idx}" data-index="${k}">${opts([['','無'],...w.sub.map(x=>[x.key,(T.battle.labels[x.key]||x.key)+' '+x.value+x.unit])],piece.subs[k]||'')}</select></label>`).join(''):''}</div>`;
+    }).join('');
+  }
+  function updatePreview(){
+    if(modal!=='edit'||!$('gearStats'))return;
+    try{
+      const u=T.battle.panel(temp);
+      $('gearStats').textContent='目前面板　攻擊 / 魔法 '+num(u.atk)+'　生命 '+num(u.hp)+'　致命率 '+num(u.rate)+'%　致命傷害 '+num(u.crit)+'%　防禦 '+num(u.def)+'%　魔法抵抗 '+num(u.mr)+'%　屬性傷害 '+num(u.prop)+'%';
+      if(!$('trialResult'))return;
+      const test=T.copy(p);
+      T.replace(test,slot,temp,n,trialId,trialBurst);
+      const next=T.simulate(T.clean(test)).turns[n], prev=res.turns[n];
+      const diff=next.roundDamage-prev.roundDamage;
+      $('trialResult').textContent='T'+next.t+' 全隊預估傷害　'+num(prev.roundDamage)+' → '+num(next.roundDamage)+'（'+(diff>0?'+':'')+num(diff)+'）　直傷 '+num(next.damage)+'　持續 '+num(next.dot)+'　手填 '+num(next.extra)+(next.invalid?'　有衝突，僅供試算':'');
+    }catch(e){ $('gearStats').textContent=e.message;if($('trialResult'))$('trialResult').textContent='請確認輸入值'; }
   }
   function editUnit() {
     const u = temp,
@@ -289,42 +327,50 @@
       .map((e, j) => {
         const loc = path + 'fx.' + j + '.';
         return `<div class="effect"><div class="bar"><b>效果 ${j + 1}</b>${btn('delFx', '移除', j, 'link red')}</div>
-    <div class="inputs">${select(loc + 'kind', '作用', e.kind, T.kinds)}${select(loc + 'area', '目标范围', e.area, T.areas)}
-    ${field(loc + 'value', '基础值', e.value, 0, 10000, 0.01)}${field(loc + 'bonus', '每火增加', e.bonus, 0, 10000, 0.01)}
-    ${field(loc + 'turns', '持续回合', e.turns, 1)}${field(loc + 'min', '最低爆发', e.min, 0, 3)}
-    ${field(loc + 'cap', '叠层上限', e.cap, 1, 10)}${txt(loc + 'group', '合并计数名', e.group, 20, false)}
-    ${box(loc + 'aura', '光环随位置移动', e.aura)}</div></div>`;
+    <div class="inputs">${select(loc + 'kind', '作用', e.kind, T.kinds)}${select(loc + 'area', '目標範圍', e.area, T.areas)}
+    ${field(loc + 'value', '基礎值', e.value, 0, 10000, 0.01)}${field(loc + 'bonus', '每級爆發增加', e.bonus, 0, 10000, 0.01)}
+    ${field(loc + 'turns', '持續回合', e.turns, 1)}${field(loc + 'min', '最低爆發', e.min, 0, 3)}
+    ${field(loc + 'cap', '疊層上限', e.cap, 1, 10)}${txt(loc + 'group', '合併計數名', e.group, 20, false)}
+    ${box(loc + 'aura', '光環隨位置移動', e.aura)}</div></div>`;
       })
       .join('');
     dialog(
-      slot === p.units.length ? '添加队员' : '编辑队员与技能',
+      slot === p.units.length ? '新增隊員' : '編輯隊員與技能',
       `
-    <div class="inputs">${txt('name', '角色名称', u.name)}${field('join', '登场 T（奇数）', u.join, 1, 39, 2)}${field('fee', '一次性登场 SP', u.fee)}
-    ${field('atk', '攻击 / 魔力', u.atk, 0, 1e5, 0.01)}${field('rate', '暴击率 %', u.rate, 0, 1000, 0.01)}${field('crit', '暴击伤害 %', u.crit, 0, 1e4, 0.01)}${field('prop', '属性伤害 %', u.prop, 0, 1e4, 0.01)}</div>
-    <h3>技能与服装</h3><div class="tools">${u.skills.map((x, j) => btn('tab', esc(x.name) || '未命名', j, skin === j ? 'active' : '')).join('')}
+    ${replacing&&slot<p.units.length?`<div class="event"><b>替換 ${title(slot)} · 保留站位和順序</b><div class="inputs"><label>本輪動作<select id="trialId">${opts([[0,'普攻'],[-1,'待機'],...u.skills.map((s,j)=>[j+1,s.name])],trialId)}</select></label><label>爆發<select id="trialBurst">${opts(T.range((u.skills[trialId-1]?.max||0)+1).map(i=>[i,'L'+i]),trialBurst)}</select></label></div><p id="trialResult"></p>儲存才會替換。其他輪次此位置改為普攻，已完成的裝備紀錄保留。</div>`:''}
+    <div class="inputs">${txt('name', '角色名稱', u.name)}${field('join', '登場 T（奇數）', u.join, 1, 39, 2)}${field('fee', '一次性登場 SP', u.fee)}
+    ${select('atkType', '攻擊類型', u.atkType || '', { '': '未設定', 物: '物理', 魔: '魔法' })}
+    ${select('attribute', '屬性', u.attribute || '無', { 無: '無', 光: '光', 暗: '暗', 火: '火', 水: '水', 風: '風' })}
+    ${field('atk', '攻擊 / 魔力', u.atk, 0, 1e5, 0.01)}${field('rate', '致命率 %', u.rate, 0, 1000, 0.01)}${field('crit', '致命傷害 %', u.crit, 0, 1e4, 0.01)}${field('prop', '屬性傷害 %', u.prop, 0, 1e4, 0.01)}</div>
+    <div class="inputs">${field('hp','生命',u.hp,1,1e8)}${field('def','防禦 %',u.def,0,1000,.01)}${field('mr','魔抗 %',u.mr,0,1000,.01)}${field('ref','煉製分數',u.ref,0,24)}</div>
+    ${u.training?'<p>上方為基礎數值，另計刻印、覺醒、服裝永久能力、羈絆與收藏加成。</p><div class="inputs">'+select('training.bond','羈絆服裝',u.training.bond,Object.fromEntries([['','無'],...(T.battle.characters.get(u.name)?.costumes||[]).map(c=>[c.costumeId,c.costumeName])]))+field('training.hp','生命加成 %',u.training.hp,0,1000,.01)+field('training.atk','攻擊加成 %',u.training.atk,0,1000,.01)+field('training.rate','致命率加成 %',u.training.rate,0,1000,.01)+'</div>':''}
+    <p id="gearStats"></p><details id="gearEditor"><summary>裝備 · ${u.equipment.length} / 5</summary><p>登錄裝備時請填入未穿戴的基礎數值，避免重複加成。魔獸 UR 固定 24 分，其他部位可單獨指定分數或沿用角色設定。</p>${equipmentEditor(u)}</details>
+    <h3>技能與服裝</h3><div class="tools">${u.skills.map((x, j) => btn('tab', esc(x.name) || '未命名', j, skin === j ? 'active' : '')).join('')}
     ${btn('addSkill', '＋ 新技能', '', 'link', u.skills.length >= 16 ? 'disabled' : '')}</div>
     ${
       s
-        ? `<div class="inputs">${txt(path + 'name', '技能名', s.name)}${f('sp', '基础 SP')}${f('cd', '冷却回合')}${f('gain', '行动回 SP')}
-    ${f('max', '爆发上限', 0, 3)}${f('hits', '每部位段数', 0, 50)}${f('power', '每段倍率 %', 0, 1e5, 0.01)}${f('boost', '每火加倍率', 0, 1e4, 0.01)}${select(path + 'rule', '特殊规则', s.rule, T.special)}</div>
-    <p>纯辅助技能段数填 0。相同技能内填同一合并计数名的效果只算一个增益。持续时间包含我方和敌方回合。改技能参数影响整条轴。</p>
+        ? `<div class="inputs">${txt(path + 'name', '技能名', s.name)}${f('sp', '基礎 SP')}${f('cd', '冷卻回合')}${f('gain', '行動回 SP')}
+    ${f('max', '爆發上限', 0, 3)}${f('hits', '每部位段數', 0, 50)}${f('power', '每段倍率 %', 0, 1e5, 0.01)}${f('boost', '每級爆發增加倍率', 0, 1e4, 0.01)}${select(path + 'rule', '特殊規則', s.rule, T.special)}</div>
+    <p>未設定攻擊類型時不套用物理或魔法限定增益。純輔助技能段數填 0。相同技能內填同一合併計數名的效果只算一個增益。持續時間包含我方和敵方回合。改技能參數影響整份排軸。</p>
+    ${s.skinId==='Diana_3' && s.level===5 && s.potential ? btn('summonShield',s.fx.some(f=>f.kind==='barrier')?'停用 20% 防護罩潛能':'啟用 20% 防護罩潛能')+'　保留兩個消耗 SP 減少潛能。':''}
     ${rows}
     <div class="foot">${btn('addFx', '＋ 新增效果', '', 'accent', s.fx.length >= 8 ? 'disabled' : '')}${btn('delSkill', '移除此技能', '', 'link red')}</div>`
-        : '<p>只有普攻和待机，点上方新技能添加服装。</p>'
+        : '<p>只有普攻和待機，點上方新技能新增服裝。</p>'
     }
     `,
-      '保存队员',
+      '儲存隊員',
       true
     );
+    updatePreview();
   }
   function overview(printOnly = false) {
-    const content = `<h3>${esc(p.name)}　·　${esc(p.enemy)}</h3><p>${modeName()}　${p.initial} 初始 SP · ${p.regen} 每轮回复 · ${res.errors} 处冲突 · 全轴直伤与手动补伤估算 ${num(res.total)}</p>
+    const content = `<h3>${esc(p.name)}　·　${esc(p.enemy)}</h3><p>${modeName()}　${p.initial} 初始 SP · ${p.regen} 每輪恢復 · ${res.errors} 處衝突 · 全軸總傷害估算 ${num(res.total)}</p>
   <div class="overview">${res.turns
     .map((v, k) => {
       const r = p.rounds[k];
-      return `<article><div class="bar"><h3>T${v.t}　${v.start} − ${v.spent} + ${v.gain} → ${v.end} SP</h3>${btn('go', '编辑', k, 'link')}</div>
+      return `<article><div class="bar"><h3>T${v.t}　${v.start} − ${v.spent} + ${v.gain} → ${v.end} SP</h3>${btn('go', '編輯', k, 'link')}</div>
     <div class="recard"><ol>${v.rows.map((x) => `<li>${title(x.i)}　<b>${esc(x.s.name)} ${x.b ? 'L' + x.b : ''}</b>　${T.nameAt(p, r.pos[x.i])} <small>${x.cost} SP</small></li>`).join('')}</ol>${tileBoard(r, v, null).replaceAll('chosen', '')}</div>
-    <p>${r.hero ? T.heroes[r.hero] + ' / ' : ''}${esc(r.boss) || '无指定首领行动'}　累计 ${fmt(v.total)}</p>
+    <p>${r.hero ? T.heroes[r.hero] + ' / ' : ''}${esc(v.boss||r.boss) || '無指定首領行動'}　累計 ${fmt(v.total)}</p>
     ${v.problems.length ? `<p class="bad">${esc(v.problems.join('　'))}</p>` : ''}${r.note ? `<p>${esc(r.note)}</p>` : ''}</article>`;
     })
     .join('')}</div>`;
@@ -332,8 +378,8 @@
     if (printOnly) return;
     modal = 'overview';
     dialog(
-      '整轴总览',
-      `<div class="tools">${btn('poster', '导出排轴图 PNG', '', 'primary')}${btn('print', '打印 / 存为 PDF')}${btn('export', '导出方案 JSON')}</div>` +
+      '排軸總覽',
+      `<div class="tools">${btn('poster', '匯出排軸圖 PNG', '', 'primary')}${btn('print', '列印 / 存為 PDF')}${btn('export', '匯出方案 JSON')}</div>` +
         content.replaceAll('data-act="tile"', 'disabled'),
       '',
       true
@@ -346,44 +392,53 @@
       t = res.turns[n];
     switch (type) {
       case 'new':
-        temp = { mode: p.mode, style: 'empty', name: '我的排轴', length: p.mode === 'guild' ? 8 : 6 };
+        temp = { mode: p.mode, style: p.mode==='guild'?'route16':'empty', name: '我的排軸', length: p.mode === 'guild' ? 8 : 6 };
         return dialog(
-          '创建方案',
-          `<div class="inputs">${txt('name', '方案名', temp.name)}${select('mode', '模式', p.mode, { guild: '公会联合战 · 5 × 5', hunt: '魔兽追踪者 · 3 × 4' })}${select('style', '起点', temp.style, { empty: '空白编队', basic: '练习队 · 全普攻', demo: '练习队 · 示例轴', copy: '复制当前方案' })}${field('length', '我方轮数', temp.length, 1, 20)}</div><p>新建会替换当前草稿，可以撤销。复制当前方案会保留原模式和长度。长期保留多个方案，请分别导出 JSON。</p>`,
-          '开始排轴'
+          '建立方案',
+          `<div class="inputs">${txt('name', '方案名', temp.name)}${select('mode', '模式', p.mode, { guild: '公會聯合戰 · 5 × 5', hunt: '魔獸追蹤者 · 3 × 4' })}${select('style', '起始範本', temp.style, { empty: '空白編隊', basic: '練習隊 · 全普攻', demo: '練習隊 · 範例排軸', ...(temp.mode==='guild'?{route16:'第 16 套 · 雙 ET · 97 層終爆',singleET:'單 ET · 客棧暖陽 · 水之統治者 Lv.15',water:'公會聯合戰 · 水之統治者 Lv.15'}:{}), copy: '複製目前方案' })}${field('length', '我方輪數', temp.length, 1, 20)}</div><p>水王專項支援七輪或八輪。新增方案會替換目前草稿，可以復原。複製目前方案會保留原模式和長度。長期保留多個方案，請分別匯出 JSON。</p>`,
+          '開始排軸'
         );
       case 'settings':
         temp = T.copy(p);
         return dialog(
-          '战斗设置',
-          `<div class="inputs">${txt('name', '方案名称', p.name)}${txt('enemy', '首领名称', p.enemy)}
-      ${field('hp', '首领生命', p.hp, 1, 1e14)}${field('def', '有效减伤 %', p.def, 0, 100, 0.01)}${field('chain', '每点连锁加伤 %', p.chain, 0, 100, 0.01)}
-      ${field('initial', '初始 SP', p.initial, 0, 999)}${field('cap', 'SP 上限', p.cap, 1, 999)}${field('regen', '每轮回复 SP', p.regen, 0, 999)}${field('normal', '每次普攻回复', p.normal)}
-      ${box('allCrit', '全程必暴', p.allCrit)}</div>
-      <p>新建时可换模式。首领技能、受击范围和手动补伤可在每一轮单独设置。暴率超过 100% 的部分按六倍转化为暴伤。</p>`,
-          '保存设置'
+          '戰鬥設定',
+          `<div class="inputs">${txt('name', '方案名稱', p.name)}${txt('enemy', '首領名稱', p.enemy)}
+      ${field('hp', '首領生命', p.hp, 1, 1e14)}${field('def', '有效減傷 %', p.def, 0, 100, 0.01)}${field('chain', '每點連鎖加傷 %', p.chain, 0, 100, 0.01)}
+      ${field('initial', '初始 SP', p.initial, 0, 999)}${field('cap', 'SP 上限', p.cap, 1, 999)}${field('regen', '每輪恢復 SP', p.regen, 0, 999)}${field('normal', '每次普攻恢復', p.normal)}
+      ${p.route16?'<p>水王排軸採用專項傷害與 SP 計算。初始與每輪 SP、首領機制、角色或技能參數不相容時，會改為自由試算。</p>':p.waterRaid?'<p>水之統治者 Lv.15 會依預設隊員站位計算命中部位、弱點、屬性與首領階段。適用這場 T1 至 T15 的行動順序。</p>':''}${box('allCrit', '全程必定致命', p.allCrit)}</div>
+      <p>新增時可換模式。首領技能、受擊範圍和手動補傷可在每一輪單獨設定。致命率超過 100% 的部分按六倍轉化為致命傷害。</p>`,
+          '儲存設定'
         );
       case 'round':
         temp = T.copy(r);
         return dialog(
-          'T' + t.t + ' · 回合设置',
-          `<div class="inputs">${txt('boss', '首领行动', r.boss, 40, false)}${field('clear', '受击驱散门槛（0 关）', r.clear, 0, 99)}
-      ${field('delta', '下轮额外 SP（可负）', r.delta, -999, 999)}${field('scale', '本轮直伤系数 %', r.scale, 0, 1000, 0.01)}
-      ${field('extra', '额外伤害（手填）', r.extra, 0, 1e14)}${txt('note', '操作备注', r.note, 160, false)}</div>
-      <p>点主界面的「首领覆盖」绘制范围。受击且敌方行动时增益数达到门槛会被驱散。额外伤害可记入持续伤害或协助攻击，不参与连锁。</p>
-      <div class="tools">${btn('clone', '复制到下一轮', '', '', p.rounds.length >= 20 ? 'disabled' : '')}${btn('insert', '插入空白轮', '', '', p.rounds.length >= 20 ? 'disabled' : '')}${btn('deleteRound', '删除本轮', '', 'red', p.rounds.length === 1 ? 'disabled' : '')}</div>`,
-          '应用到本轮'
+          'T' + t.t + ' · 回合設定',
+          `<div class="inputs">${txt('boss', '首領行動', r.boss, 40, false)}${field('clear', '受擊驅散門檻（0 關）', r.clear, 0, 99)}
+      ${field('delta', '下輪額外 SP（可負）', r.delta, -999, 999)}${field('scale', '本輪傷害係數 %', r.scale, 0, 1000, 0.01)}
+      ${field('incoming','首領對每人造成的減傷前傷害',r.incoming??0,0,1e12)}${select('incomingType','攻擊類型',r.incomingType??'物',{物:'物理',魔:'魔法'})}
+      ${field('extra', '額外傷害（手填）', r.extra, 0, 1e14)}${txt('note', '操作備註', r.note, 160, false)}</div>
+      <p>在主畫面點選「首領覆蓋」，再繪製範圍。敵方行動時，受擊隊員的增益數若達到門檻，就會被驅散。輸入減傷前的單次攻擊傷害。額外傷害請勿重複填入已計算的持續傷害。</p>
+      <div class="tools">${btn('clone', '複製到下一輪', '', '', p.rounds.length >= 20 ? 'disabled' : '')}${btn('insert', '插入空白輪', '', '', p.rounds.length >= 20 ? 'disabled' : '')}${btn('deleteRound', '刪除本輪', '', 'red', p.rounds.length === 1 ? 'disabled' : '')}</div>`,
+          '套用至本輪'
         );
       case 'team':
         return team();
+      case 'book':
       case 'add':
-      case 'replace':
-        slot = type === 'add' ? p.units.length : k;
-        return dialog(
-          type === 'add' ? '添加队员' : '替换 ' + title(k),
-          `<p>选择可编辑的练习模板，或从零创建。${type === 'replace' ? '替换后该位置的动作恢复为普攻，原有顺位和位置保留。' : ''}</p>` +
-            templates()
-        );
+      case 'edit':
+      case 'replace': {
+        const existing = type === 'edit' ? p.units[k] : null;
+        const replace = type === 'replace' || !!existing;
+        slot = replace ? k : p.units.length;
+        modal = 'book';
+        dialog('角色與裝備', '<div id="book"></div>', '', true);
+        TideBook.mount($('book'), {
+          esc, replace, full: !replace && slot >= T.limit(p),
+          existing, legacy: existing && D.roster.find(u => u.name === existing.name),
+          apply: (u, ids) => beginUnit(u, !ids, ids),
+        });
+        return;
+      }
       case 'draft': {
         const d = T.draft(p, n);
         temp = d.plan;
@@ -392,25 +447,28 @@
             `<li>T${2 * idx + 1}　${title(i)}　→　${esc(p.units[i].skills[id - 1].name)}</li>`
         );
         return dialog(
-          '试填普攻位',
-          `<p>从 T${t.t} 起按出手顺序，为普攻位依次尝试角色技能列表中的第一套可用服装，默认不加爆发。保留手动技能、待机、站位和命中设定。只接受整轴无冲突的改动。</p><p>共试算 ${d.attempts} 次，填入 ${names.length} 个动作。${d.limited ? '已达本次尝试上限。' : ''}这是可编辑的草案，不保证提高伤害。</p><h3>全轴估算　${fmt(res.total)} → ${fmt(d.result.total)}</h3><ul>${names.join('')}</ul>`,
-          names.length ? '应用试填' : ''
+          '試填普攻位',
+          `<p>從 T${t.t} 起按出手順序，為普攻位依次嘗試角色技能清單中的第一套可用服裝，預設不加爆發。保留手動技能、待機、站位和命中設定。只接受整軸無衝突的改動。</p><p>共試算 ${d.attempts} 次，填入 ${names.length} 個動作。${d.limited ? '已達本次嘗試上限。' : ''}這是可編輯的草案，不保證提高傷害。</p><h3>全軸估算　${fmt(res.total)} → ${fmt(d.result.total)}</h3><ul>${names.join('')}</ul>`,
+          names.length ? '套用試填' : ''
         );
       }
       case 'hit': {
         slot = k;
         const x = t.rows.find((z) => z.i === k);
         temp = T.copy(x.a);
+        const auto=p.waterRaid&&(res.native16||T.battle.waterTargets(p.units[k],r.pos[k],x.s,x.a));
         const buffs = (list) =>
           list.length
-            ? list.map((b) => `<li>${esc(b.label)} <small>至 T${b.end - 1}</small></li>`).join('')
-            : '<li>无</li>';
+            ? list.map((b) => `<li>${esc(b.source)} · ${esc(b.label)} <small>T${b.start} 至 T${b.end - 1}，剩 ${b.remaining} 回合</small></li>`).join('')
+            : '<li>無</li>';
         return dialog(
           title(k) + ' · ' + esc(x.s.name),
-          `<div class="inputs">${field('parts', '命中部位数', temp.parts, 1, 25)}${field('weak', '其中弱点数', temp.weak, 0, 25)}</div>
-      <p>弱点按双倍。每次默认命中第 1 个部位，多个部位视为从第 1 个起连续覆盖。行动前首部位 ${x.fromChain} 链，本次直伤估算 ${num(x.damage)}。</p>
-      <h3>行动时 · ${x.live.length} 个增益</h3><ul>${buffs(x.live)}</ul><h3>敌方行动前 · ${x.final.length} 个增益${x.purged ? ' · 触发驱散' : ''}</h3><ul>${buffs(x.final)}</ul>`,
-          '保存命中'
+          `${auto?'<p>依水之統治者的部位和站位計算，命中 '+x.parts.length+' 個部位，其中 '+x.parts.filter(v=>v.weak).length+' 個弱點。</p>':`<div class="inputs">${field('parts' , '命中部位數', temp.parts, 1, 25)}${field('weak', '其中弱點數', temp.weak, 0, 25)}</div>
+      <p>弱點按雙倍。每次預設命中第 1 個部位，多個部位視為從第 1 個起連續覆蓋。行動前首部位 ${x.fromChain} 連鎖，本次直傷估算 ${num(x.damage)}。</p>`}
+      <p>本輪持續傷害 ${num(x.dot)}　生命 ${num(x.hp)} / ${num(x.maxHp)}<br>受擊前護盾 ${num(x.shieldBefore)}　吸收 ${num(x.absorbed)}　扣血 ${num(x.incoming)}${x.hit && Number.isFinite(x.hpAfterHit) ? '　受擊後生命 '+num(x.hpAfterHit) : ''}　全輪治療 ${num(x.healed)}　剩餘護盾 ${num(x.shield)}</p>
+      ${x.parts.map((v,j)=>`<small>部位 ${auto?T.nameAt(p,v.tile):j+1}${v.weak?'（弱點）':''}　${v.before} → ${v.after} 連鎖　出血 ${v.bleed} 層　直傷 ${num(v.damage)}</small>`).join('<br>')}
+      <h3>開場 · ${x.opening.length} 個增益</h3><ul>${buffs(x.opening)}</ul><h3>行動時 · ${x.live.length} 個增益</h3><ul>${buffs(x.live)}</ul><h3>敵方行動前 · ${x.final.length} 個增益${x.purged ? ' · 觸發驅散' : ''}</h3><ul>${buffs(x.final)}</ul>${x.pressureCount!==undefined?'<p>原生收縮水壓判定計入 '+x.pressureCount+' 個增益。原生模型對二號機增幅、黛安娜自身防護罩的計數與上方技能明細不同。</p>':''}`,
+          '儲存命中'
         );
       }
       case 'suggest': {
@@ -418,30 +476,30 @@
         pitch = list[0];
         const better = pitch.order.join() !== r.order.join();
         return dialog(
-          'T' + t.t + ' · 试排顺序',
-          `<p>固定其他回合、站位和技能，比较原序和单次两人交换，共 ${list.length} 种。优先减少冲突，再看首次击杀回合、击杀动作结束时的伤害。均未击杀则比较总伤。</p>
-      <h3>${better ? '推荐顺序' : '当前顺序已是本轮候选最优之一'}</h3>
+          'T' + t.t + ' · 試排順序',
+          `<p>固定其他回合、站位和技能，比較原序和單次兩人交換，共 ${list.length} 種。優先減少衝突，再看首次擊殺回合、擊殺動作結束時的傷害。均未擊殺則比較總傷。</p>
+      <h3>${better ? '推薦順序' : '本輪沒有更好的順序'}</h3>
       <p>${pitch.order
         .filter((i) => p.units[i].join <= t.t)
         .map(title)
         .join(' → ')}</p>
-      <p>冲突 ${res.errors} → ${pitch.errors}　累计估算 ${num(res.total)} → ${num(pitch.total)}</p>
-      <p>${res.kill ? 'T' + res.kill + ' 超杀 ' + num(res.killDamage - p.hp) : '未击杀'} → ${pitch.kill ? 'T' + pitch.kill + ' 超杀 ' + num(pitch.score - p.hp) : '未击杀'}</p>
-      <p>仅用于比较简化直伤模型。${pitch.errors ? '仍有冲突，请先修正。' : ''}</p>`,
-          better ? '应用推荐顺序' : ''
+      <p>衝突 ${res.errors} → ${pitch.errors}　累計估算 ${num(res.total)} → ${num(pitch.total)}</p>
+      <p>${res.kill ? 'T' + res.kill + ' 溢出傷害 ' + num(res.killDamage - p.hp) : '未擊殺'} → ${pitch.kill ? 'T' + pitch.kill + ' 溢出傷害 ' + num(pitch.score - p.hp) : '未擊殺'}</p>
+      <p>依目前技能與站位試算。${pitch.errors ? '仍有衝突，請先修正。' : ''}</p>`,
+          better ? '套用推薦順序' : ''
         );
       }
       case 'overview':
         return overview();
       case 'help':
         return dialog(
-          '第一次排轴',
-          `<ol><li>点「新建」选公会战或魔兽追踪者，空白队伍从「添加队员」开始。也能直接修改练习队。</li>
-    <li>用「编队与技能」改面板、技能、效果和登场回合。点技能下拉框选择动作。拖动顺位或点击上下箭头换序。</li>
-    <li>点队员后点棋盘移动，点有人的格子交换。切到首领覆盖可画受击格。点伤害数字查看增益和命中部位。</li>
-    <li>行动开始统一预付 SP，回能不能支付本轮技能。冷却按我方奇数回合显示。客栈末位指向首位，湖畔庇佑只清已有冷却。</li>
-    <li>打开「整轴总览」导出 PNG、打印或保存 PDF。导出 JSON 保存可编辑副本。仅当前草稿自动保存，换设备先导出。</li></ol>
-    <h3>适用边界</h3><p>练习数值允许改写，只估算直接伤害。增益按生效范围与同技能合并名计数，标记类效果只参与计数。默认同一轮按相同部位顺序叠连锁。不会自动识别首领血线、存活、盾、持续伤害或真实敌方站位。跨轮伤害、连锁保留等特殊机制需另核。兰斯洛特只检查指令窗口、充能和湖畔重置。召唤物请手动增加角色并设登场时间与费用。</p><p>输入只在本机处理。导入旧档可转为可编辑草稿，原始精算请用完整版中的专项复算。反馈问题建议用虚构数据。</p>`
+          '第一次排軸',
+          `<ol><li>點「新增」選公會戰或魔獸追蹤者，空白隊伍從「新增隊員」開始。也能直接修改練習隊。</li>
+    <li>用「編隊與技能」改面板、技能、效果和登場回合。從技能下拉選單選擇動作。拖曳順位或點選上下箭頭換序。</li>
+    <li>點隊員後點棋盤移動，點有人的格子交換。切到首領覆蓋可畫受擊格。點傷害數字檢視增益和命中部位。</li>
+    <li>行動開始統一預付 SP，本輪恢復的 SP 無法支付同一輪的技能消耗。冷卻按我方奇數回合顯示。客棧末位指向首位，湖畔庇佑只清已有冷卻。</li>
+    <li>開啟「排軸總覽」匯出 PNG、列印或儲存 PDF。匯出 JSON 儲存可編輯副本。僅目前草稿自動儲存，換裝置前請先匯出。</li></ol>
+    <h3>第 16 套</h3><p>預設以水之統治者專項引擎計算出手、傷害、SP、召喚和首領階段。隊員生命與增益另以自由模型輔助核對。T11 召喚二號機，T13 加入出手。更換隊伍或修改不相容的條件時，會顯示自由試算提示。</p><h3>自由試算範圍</h3><p>命中部位從第一個起順序計算，跨輪按相同編號保留。持續傷害與治療在雙方回合末結算。首領攻擊需手動輸入範圍、類型與減傷前傷害，不會自動推斷實際首領招式、站位與血線。技能卡會列出未計入的效果。新隊員預設煉製 22 分，裝備留空時沿用面板。前往後續輪次時會記錄當輪裝備，也可手動完成最後一輪。</p><p>輸入只在本機處理。匯入舊檔可轉為可編輯草稿，原始精算請用完整版中的專項複算。回報問題時建議使用虛構資料。</p>`
         );
     }
   }
@@ -451,12 +509,15 @@
     borrowing = false,
     library,
     archive;
-  function beginUnit(u, replace) {
+  function beginUnit(u, replace, ids) {
     modal = 'edit';
     skin = 0;
     temp = T.copy(u);
+    const base=T.battle.panel({...temp,equipment:[],training:null});
+    for(const key of ['hp','def','mr'])temp[key]=base[key];
+    trialId=0;trialBurst=0;
     replacing = replace;
-    refs = temp.skills.map((_, i) => i + 1);
+    refs = ids || temp.skills.map((_, i) => i + 1);
     editUnit();
   }
   function fail(e) {
@@ -471,14 +532,17 @@
       const { mode, name, style, length } = temp;
       change(
         () => {
-          if (style !== 'copy') {
-            const ex = D.example(mode);
+          if (['route16','singleET'].includes(style)&&mode==='guild') {
+            p=TideSixteen.preset(style==='singleET');
+          }else if (style !== 'copy') {
+            const ex = TideBook.fromExample(D.example(mode));
             p =
               style === 'empty'
                 ? T.create(mode, [], length)
                 : style === 'basic'
                   ? T.create(mode, ex.units, length)
                   : ex;
+            if(style==='water'&&mode==='guild')T.battle.waterRaid(p);
             p.rounds = p.rounds.slice(0, length);
             while (p.rounds.length < length) p.rounds.push(T.round(p, p.rounds.at(-1)));
           }
@@ -500,9 +564,11 @@
         p.rounds[n] = temp;
       });
     if (modal === 'edit') {
+      if (!temp.atkType) delete temp.atkType;
       change(
         () => {
           if (slot === p.units.length) T.appendUnit(p, temp);
+          else if(replacing) T.replace(p,slot,temp,n,trialId,trialBurst);
           else {
             p.units[slot] = temp;
             for (const r of p.rounds) {
@@ -522,7 +588,7 @@
           if (temp.join > 2 * n + 1) n = Math.min((temp.join - 1) / 2, p.rounds.length - 1);
         }
       );
-      if (temp.join > p.rounds.length * 2 - 1) toast('此队员在计划结束后才登场，请增加回合或提前登场。');
+      if (temp.join > p.rounds.length * 2 - 1) toast('此隊員在計畫結束後才登場，請增加回合或提前登場。');
     }
     if (modal === 'hit')
       change(
@@ -537,20 +603,57 @@
   inside.addEventListener('input', (e) => {
     const el = e.target,
       k = el.dataset.f;
+    if(el.id==='trialId'){trialId=+el.value;trialBurst=0;return editUnit();}
+    if(el.id==='trialBurst'){trialBurst=+el.value;return updatePreview();}
+    if(modal==='edit' && el.dataset.equip!==undefined){
+      const part=T.battle.parts[+el.dataset.equip];
+      temp.equipment=temp.equipment.filter(x=>T.battle.items.get(x.id).part!==part);
+      const w=T.battle.items.get(el.value);
+      if(w)temp.equipment.push({id:w.weaponId,main1:w.main1[0].key,main2:w.main2[0].key,subs:[]});
+      const scroll=inside.querySelector('.content').scrollTop;
+      editUnit();$('gearEditor').open=true;inside.querySelector('.content').scrollTop=scroll;
+      return;
+    }
+    if(modal==='edit' && el.dataset.ref!==undefined){
+      const piece=temp.equipment[+el.dataset.ref];
+      if(el.value==='')delete piece.override;
+      else piece.override=+el.value;
+      return updatePreview();
+    }
+    if(modal==='edit' && el.dataset.sub!==undefined){
+      const piece=temp.equipment[+el.dataset.sub];
+      piece.subs[+el.dataset.index]=el.value;
+      piece.subs=piece.subs.filter(Boolean);
+      $('gearEditor').querySelectorAll('[data-sub="'+el.dataset.sub+'"]').forEach((x,j)=>x.value=piece.subs[j]||'');
+      return updatePreview();
+    }
     if (!k) return;
     const parts = k.split('.'),
       last = parts.pop();
     const data = parts.reduce((o, k) => o[k], temp);
     data[last] =
       el.type === 'checkbox' ? el.checked : el.type === 'number' ? el.valueAsNumber : el.value;
+    if(modal==='edit')updatePreview();
     if (modal === 'new' && k === 'mode') {
       const len = inside.querySelector('[data-f="length"]');
+      const style=inside.querySelector('[data-f="style"]');
+      if(temp.mode==='hunt'){
+        if(['water','route16','singleET'].includes(temp.style))temp.style=style.value='demo';
+        style.querySelector('[value="water"]')?.remove();
+        style.querySelector('[value="route16"]')?.remove();
+        style.querySelector('[value="singleET"]')?.remove();
+      }else if(!style.querySelector('[value="water"]')){
+        style.add(new Option('公會聯合戰 · 水之統治者 Lv.15','water'));
+        style.add(new Option('第 16 套 · 雙 ET · 97 層終爆','route16'));
+        style.add(new Option('單 ET · 客棧暖陽 · 水之統治者 Lv.15','singleET'));
+      }
       if (!len.dataset.touched) len.value = temp.length = temp.mode === 'guild' ? 8 : 6;
     }
     if (modal === 'new' && k === 'length') el.dataset.touched = 'yes';
   });
   inside.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (modal === 'book') return;
     try {
       finish();
     } catch (ex) {
@@ -558,12 +661,12 @@
     }
   });
   function save() {
-    const blob = new Blob([JSON.stringify(T.clean(p), null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(T.recorded(p), null, 2)], { type: 'application/json' });
     download(blob, 'json');
   }
   function download(blob, extension) {
     if (!blob) {
-      fail(new Error('图片生成失败，请尝试打印或减少轮数'));
+      fail(new Error('圖片生成失敗，請嘗試列印或減少輪數'));
       return;
     }
     const a = document.createElement('a');
@@ -578,7 +681,7 @@
     const file = e.target.files[0];
     if (!file) return;
     try {
-      if (file.size > 3 * 1024 * 1024) throw Error('请使用 3 MiB 以内的回放文件');
+      if (file.size > 3 * 1024 * 1024) throw Error('請使用 3 MiB 以內的回放檔案');
       const raw = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
       if (
         !borrowing &&
@@ -590,18 +693,18 @@
         archive = raw;
         modal = 'convert';
         dialog(
-          '选择要转入的专项回放',
-          `<p>选择一条转为自由草稿。保留动作、顺序、爆发和站位，采用自由模式的估算规则，不继承旧版的固定路线或伤害结果。首领行动和部位需另设。</p><div class="templates">${raw.cases.map((c, i) => btn('convert', esc(String(c?.name || '方案 ' + (i + 1)).slice(0, 40)), i)).join('')}</div>`
+          '選擇要轉入的專項回放',
+          `<p>選擇一份回放並轉為自由排軸草稿。保留動作、順序、爆發和站位，採用自由模式的估算規則，不繼承舊版的固定路線或傷害結果。首領行動和命中部位需另外設定。</p><div class="templates">${raw.cases.map((c, i) => btn('convert', esc(String(c?.name || '方案 ' + (i + 1)).slice(0, 40)), i)).join('')}</div>`
         );
         return;
       }
       const data = T.clean(raw);
       if (borrowing) {
         library = data.units;
-        if (!library.length) throw Error('该方案没有队员');
+        if (!library.length) throw Error('該方案沒有隊員');
         dialog(
-          '从其他方案选人',
-          `<div class="templates">${library.map((u, i) => btn('borrowUnit', esc(u.name) + ' · ' + u.skills.length + ' 套服装', i)).join('')}</div>`
+          '從其他方案選人',
+          `<div class="templates">${library.map((u, i) => btn('borrowUnit', esc(u.name) + ' · ' + u.skills.length + ' 套服裝', i)).join('')}</div>`
         );
       } else {
         change(
@@ -614,10 +717,10 @@
             enemy = false;
           }
         );
-        toast('已导入方案，撤销可返回之前的草稿');
+        toast('已匯入方案，復原可返回之前的草稿');
       }
     } catch (ex) {
-      fail(new Error('未载入文件。' + (ex instanceof SyntaxError ? '不是有效的 JSON。' : ex.message)));
+      fail(new Error('未載入檔案。' + (ex instanceof SyntaxError ? '不是有效的 JSON。' : ex.message)));
     } finally {
       e.target.value = '';
       borrowing = false;
@@ -634,8 +737,13 @@
       inside.querySelector('.content').scrollTop = sy;
     };
     switch (act) {
+      case 'previousDraft': {
+        const prior=T.clean(JSON.parse(previousDraft));
+        return change(()=>{p=prior},()=>{n=0;focus=0;enemy=false;});
+      }
       case 'edit':
         slot = k;
+        if (TideBook.findCharacter(p.units[k].name)) return openModal('edit', k);
         return beginUnit(p.units[k], false);
       case 'new':
       case 'team':
@@ -643,6 +751,7 @@
       case 'settings':
       case 'round':
       case 'overview':
+      case 'book':
       case 'add':
       case 'replace':
       case 'hit':
@@ -666,12 +775,19 @@
         );
         popup.close();
         archive = null;
-        toast('已转入可编辑草稿，请核对命中与首领事件。');
+        toast('已轉入可編輯草稿，請核對命中與首領事件。');
         return;
       }
+      case 'gearLog':
+        return dialog('每輪裝備紀錄',p.rounds.map((r,j)=>`<details ${j===n?'open':''}><summary>T${2*j+1}　${r.completed?'已記錄':'試算'}</summary>${(r.completed||res.turns[j].gearLog).map(x=>`<p><b>${esc(x.name)}　預設 ${x.ref} 分</b><br>${x.equipment.map(y=>esc(T.battle.items.get(y.id).name+' · '+y.ref+' 分 · '+[y.main1,y.main2,...y.subs].map(k=>(T.battle.labels[k]||k)+(k.endsWith('%')?' %':'')).join(' / '))).join('<br>')||'未登錄裝備'}</p>`).join('')}</details>`).join('')+'<p>完成後的輪次沿用當時裝備。按「更新本輪裝備紀錄」可改採現在的配裝。</p>');
+      case 'complete':
+        change(()=>T.complete(p,n));
+        toast('已記錄 T'+t.t+' 裝備');
+        return;
       case 'turn':
       case 'go':
         popup.close();
+        if(k>n && !r.completed)change(()=>T.complete(p,n));
         n = k;
         return render();
       case 'pick':
@@ -714,7 +830,7 @@
         return change(() => (r.actions = p.units.map(() => T.action())));
       case 'append':
         return change(
-          () => p.rounds.push(T.round(p, p.rounds.at(-1))),
+          () => { if(!r.completed)T.complete(p,n);p.rounds.push(T.round(p, p.rounds.at(-1))); },
           () => {
             n = p.rounds.length - 1;
           }
@@ -725,7 +841,11 @@
         change(
           () => {
             p.rounds[n] = temp;
-            p.rounds.splice(n + 1, 0, act === 'clone' ? T.copy(temp) : T.round(p, temp));
+            if(!temp.completed)T.complete(p,n);
+            const next=act==='clone'?T.copy(temp):T.round(p,temp);
+            delete next.completed;
+            delete next.lockedGear;
+            p.rounds.splice(n+1,0,next);
           },
           () => n++
         );
@@ -743,8 +863,6 @@
         change(() => T.removeUnit(p, k));
         team();
         return;
-      case 'template':
-        return beginUnit(k < 0 ? T.unit() : D.roster[k], true);
       case 'borrowUnit':
         slot = p.units.length;
         return beginUnit(library[k], true);
@@ -756,10 +874,16 @@
         skin = temp.skills.push(T.skill()) - 1;
         return editUnit();
       case 'delSkill':
+        trialId=trialBurst=0;
         temp.skills.splice(skin, 1);
         refs.splice(skin, 1);
         skin = Math.max(0, skin - 1);
         return editUnit();
+      case 'summonShield': {
+        const skill = temp.skills[skin];
+        TideSixteen.summonShield(skill, !skill.fx.some(f=>f.kind==='barrier'));
+        return editUnit();
+      }
       case 'addFx':
         temp.skills[skin].fx.push(T.effect());
         editUnit();
@@ -773,7 +897,7 @@
       case 'poster':
         return drawTideChart(p, res).toBlob((blob) => download(blob, 'png'));
       case 'borrow':
-        if (p.units.length >= T.limit(p)) throw Error('请先移除一位队员');
+        if (p.units.length >= T.limit(p)) throw Error('請先移除一位隊員');
         borrowing = true;
         return $('file').click();
       case 'import':

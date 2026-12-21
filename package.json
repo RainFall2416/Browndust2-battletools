@@ -5,12 +5,17 @@
   "license": "MIT",
   "description": "潮汐 · 自由排轴、历代方案演示与逐轮复算",
   "scripts": {
-    "test": "node --test test/core.test.cjs test/planner.test.cjs test/history.test.cjs",
+    "test": "node tools/test.cjs",
+    "tide": "node tools/tide.cjs",
+    "verify:season": "node tools/history.cjs verify",
+    "history:build": "node tools/history.cjs build",
+    "history:check": "node tools/history.cjs check",
     "build": "node tools/build.cjs",
+    "trials": "node tools/raid-trials.cjs",
     "demo": "node tools/demo.cjs",
     "build:check": "node tools/build.cjs --check"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   }
 }

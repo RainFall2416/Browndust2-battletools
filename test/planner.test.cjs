@@ -43,7 +43,7 @@ test('修改角色技能列表会修正动作编号', () => {
   p.rounds[1].actions[0] = action(3, 2);
   T.removeSkill(p, 0, 0);
   assert.equal(row(p, 0, 0).s.name, '普攻');
-  assert.equal(row(p, 1, 0).s.name, '客栈晴晖');
+  assert.equal(row(p, 1, 0).s.name, '客棧暖陽');
 });
 test('SP 预付不使用同轮回能，减费仅影响下轮起的受益人', () => {
   const p = create('guild', [D.roster[0], D.roster[1], D.roster[2]], 2);
@@ -188,4 +188,36 @@ test('旧方案可以转换为任意编辑的草稿，不携带预计算结果�
   T.removeUnit(plan, 7);
   assert.equal(turn(plan, 0).rows.length, 7);
   assert.equal(Object.hasOwn(plan, 'cases'), false);
+});
+test('舊回放的角色及服裝名稱對應台版，保留技能消耗、冷卻和行動編號', () => {
+  const B = require('../src/book.js');
+  const legacy = require('../src/example.js')();
+  const entry = legacy.skills.find(([name]) => name === '客栈晴晖')[2];
+  Object.assign(entry, { SP: 4, CD: 6, 回复SP: 3 });
+  const p = D.convert(legacy);
+  const inn = p.units[1].skills[2];
+  assert.equal(p.units[1].name, '海倫娜');
+  assert.deepEqual([inn.name, inn.sp, inn.cd, inn.gain], ['客棧暖陽', 4, 6, 3]);
+  assert.equal(p.rounds[1].actions[1].id, 3);
+  const old = { name: '内肯达莉亚', skills: [{ name: '白绫轻缠' }, { name: '神枪手' }] };
+  const ch = B.findCharacter(old.name);
+  assert.equal(ch.character, '涅肯達莉亞');
+  const matches = B.selections(ch, old);
+  assert.equal(matches.get('Nekyndalia_2').i, 0);
+  assert.equal(matches.get('Nekyndalia_1').i, 1);
+  assert.equal(B.findCharacter('自訂測試角色'), undefined);
+});
+test('資料庫每套服裝的範圍與效果都有繁中顯示文字', () => {
+  const { roster, gear } = require('../src/bookdata.js');
+  const B = require('../src/book.js');
+  for (const ch of roster.characters)
+    for (const c of ch.costumes)
+      for (const r of c.rows) {
+        assert.match(B.rangeName(r.range), /^[水火風光暗]屬性 · [^a-z]+$/u);
+        for (const e of Object.values(c.effects))
+          assert.doesNotMatch(B.describe(e, r), /undefined|NaN|VALUE\d|HIT\d|[a-z]+/);
+      }
+  for (const item of gear.items)
+    for (const stat of [...item.main1, ...item.main2, ...item.extra, ...item.sub, ...item.refine])
+      assert.match(gear.labels[stat.key], /\p{Script=Han}/u);
 });

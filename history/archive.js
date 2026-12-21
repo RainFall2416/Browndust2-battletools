@@ -2,11 +2,79 @@
 (() => {
   const $ = (s) => document.querySelector(s),
     all = (s) => [...document.querySelectorAll(s)];
-  const { records, tables } = unpackHistory(JSON.parse($('#pack').textContent));
+  const payload = JSON.parse($('#pack').textContent);
+  const { records, tables } = unpackHistory(payload);
+  const { highlights } = payload;
+  const live = $('#live'), pick = $('#recent');
+  if (highlights.length) {
+    const button = document.createElement('button');
+    button.id = 'openRecent';
+    button.textContent = '本期成績 · ' + highlights.length;
+    $('header .tools').prepend(button);
+    const digits = n => n.toLocaleString('zh-TW');
+    const title = c => [c.id, 'T'+c.target, c.won?'達標':c.record?'本期新高 · 未達標':'種子提升 · 未達標',digits(c.total)].join('　');
+    for (const [i,c] of highlights.entries()) pick.add(new Option(title(c),i));
+    function show() {
+      const c = highlights[pick.selectedIndex], p = Tide.clean(c.p), v = Tide.simulate(p);
+      const ok = v.native16 && !v.errors && v.kill===c.kill && v.turns.length===c.damage.length &&
+        v.turns.every((t,j)=>!t.blocked && t.roundDamage===c.damage[j]) && v.total-v.turns.at(-1).secondTick===c.total;
+      $('#saveLive').disabled = !ok;
+      $('#score').textContent = ok ? c.note+' 逐輪重播一致。'+(c.won?'已達標。':'距目標尚差 '+digits(c.needed-c.total)) : '重播不一致，請重新驗證資料。';
+      const controls = $('#liveTurns'), detail = $('#liveDetail');
+      controls.replaceChildren();
+      detail.replaceChildren();
+      if (!ok) return;
+      function draw(j) {
+        const t=v.turns[j], r=p.rounds[j];
+        [...controls.children].forEach((b,i)=>b.classList.toggle('solid',i===j));
+        detail.replaceChildren();
+        const summary=document.createElement('p');
+        summary.textContent='T'+t.t+'　傷害 '+digits(t.roundDamage)+'　SP '+t.spent+'/'+t.start+'　'+(Tide.heroes[r.hero]||'無英雄行動');
+        const list=document.createElement('ol');
+        for (const i of r.order) {
+          const u=p.units[i], a=r.actions[i];
+          if (u.join>t.t) continue;
+          const li=document.createElement('li');
+          li.textContent=u.name+'　格 '+r.pos[i]+'　'+(u.skills[a.id-1]?.name || (a.id===0?'普攻':'待機'))+(a.b?'　爆發 '+a.b:'');
+          list.append(li);
+        }
+        detail.append(summary,list);
+      }
+      for (const [j,t] of v.turns.entries()) {
+        const b=document.createElement('button');
+        b.textContent='T'+t.t;
+        b.onclick=()=>draw(j);
+        controls.append(b);
+      }
+      draw(v.turns.length-1);
+      $('#saveLive').onclick=()=>{
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(new Blob([JSON.stringify(Tide.recorded(p))],{type:'application/json'}));
+        link.download='潮汐-'+c.id+'.json';
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+      };
+    }
+    $('#dismiss').onclick=()=>live.close();
+    $('#retryLive').onclick=pick.onchange=show;
+    button.onclick=()=>{
+      if(records.length)pause();
+      show();
+      live.showModal();
+    };
+    const index=highlights.findIndex(c=>'#'+c.id===location.hash);
+    if(index>=0)pick.selectedIndex=index;
+    if(!records.length || index>=0)queueMicrotask(()=>button.click());
+  }
+  if (!records.length) {
+    $('#loading').textContent = highlights.length ? '點選「本期成績」重播已收錄的排軸。' : '本期尚無代表方案或新成績。';
+    for(const item of all('header [data-do], #showpick'))item.hidden=true;
+    return;
+  }
   const H = createHistory(engines, tables),
     hp = records[0].o.hp;
   const fmt = (n) =>
-    Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) : '—';
+    Number.isFinite(n) ? n.toLocaleString('zh-TW', { maximumFractionDigits: 3 }) : '—';
   const yi = (n, k = 4) => (n / 1e8).toFixed(k),
     pct = (n) => Math.max(0, 100 * (1 - n / hp)).toFixed(2) + '%';
   const pad = (x) => String(x).padStart(2, '0'),
@@ -31,15 +99,15 @@
       )
       .join('') +
     '</tbody></table></div>';
-  const stage = (i) => (i < 4 ? '早期校验' : i < 8 ? '海啸路线' : i < 13 ? '水压分支' : '终轮冲刺');
+  const stage = (i) => (i < 4 ? '早期驗證' : i < 8 ? '海嘯路線' : i < 13 ? '水壓分支' : '終輪衝刺');
   const groups = {
-    0: '01　充能、范围与冷却',
-    4: '02　海啸与爆发窗口',
-    8: '03　水压与增益取舍',
-    13: '04　短轴和双 ET',
+    0: '01　充能、範圍與冷卻',
+    4: '02　海嘯與爆發時機',
+    8: '03　水壓與增益取捨',
+    13: '04　短軸和雙 ET',
   };
-  const grade = (i) => (i === 2 ? '已作废' : i < 4 ? '旧规则' : i < 12 ? '历史模拟' : '后期模拟');
-  const short = ['芮', '海', '黛', '黎', '克', 'ET', '内', '达', 'Ⅱ'];
+  const grade = (i) => (i === 2 ? '已作廢' : i < 4 ? '舊規則' : i < 12 ? '歷史模擬' : '後期模擬');
+  const short = ['芮', '海', '黛', '黎', '克', 'ET', '涅', '達', 'Ⅱ'];
   let id = 15,
     turn = 0,
     tab = 'board',
@@ -66,21 +134,21 @@
   }
   function explain() {
     modal(
-      '这 16 条方案怎么读',
+      '這 16 條方案怎麼讀',
       [
-        '这次挑战的首领生命是 70,070,033,000。每条方案保留当时的模型和角色面板，按原规则逐轮重跑。不同版本的差额可能同时来自配装、规则和操作。',
-        '01–04 用来回看早期假设。03 的女王冷却有误，已作废。05–12 展示海啸、水压和爆发顺序的演变。13–16 用后期模型复算单机、双机与短轴。',
-        '选择方案后会定位到关键轮。点击播放从当前轮开始，停在末轮时再播放会从头开始。演示模式下可用左右键，空格暂停，Esc 返回。',
-        '每个回合包括我方行动和随后发生的敌方结算。SP 先支付再结算回复，T1 额外支付 3 SP 先制召唤。水压统计以各自版本记录为准。红框只标出能由模型确定的敌方攻击区域。',
-        '核算会校验动作费用、SP 结余、伤害、连锁与归档是否一致。模拟不等于实机验证。面板试算不检查装备能否配出。旧版没有记录的生存或驱散数据不会补猜。',
-        '仅含本项目选出的排轴与必要的计算参数。非官方工具，离线运行。',
+        '這次挑戰的首領生命是 70,070,033,000。每條方案保留當時的模型和角色面板，按原規則逐輪重跑。不同版本的差額可能同時來自配裝、規則和操作。',
+        '01–04 用來回看早期假設。03 的女王冷卻有誤，已作廢。05–12 展示海嘯、水壓和爆發順序的演變。13–16 用後期模型複算單機、雙機與短軸。',
+        '選擇方案後會定位到關鍵輪。點選播放從目前輪開始，停在末輪時再播放會從頭開始。示範模式下可用左右鍵，空格暫停，Esc 返回。',
+        '每個回合包括我方行動和隨後發生的敵方結算。SP 先支付再結算恢復，T1 額外支付 3 SP 先制召喚。水壓統計以各自版本記錄為準。紅框只標出能由模型確定的敵方攻擊區域。',
+        '核算會驗證動作費用、SP 結餘、傷害、連鎖與歸檔是否一致。模擬不等於實機驗證。面板試算不檢查裝備能否配出。舊版沒有記錄的生存或驅散資料不會補猜。',
+        '僅含本專案選出的排軸與必要的計算參數。非官方工具，離線執行。',
       ]
         .map((s) => '<p>' + s + '</p>')
         .join('')
     );
   }
   function label(a) {
-    return (a.kill ? '超杀 ' : '差 ') + yi(Math.abs(a.total - hp), 2) + ' 亿';
+    return (a.kill ? '溢出傷害 ' : '差 ') + yi(Math.abs(a.total - hp), 2) + ' 億';
   }
   function list() {
     $('#pick').innerHTML = records
@@ -93,7 +161,7 @@
           '　' +
           a.title +
           ' · ' +
-          (i === 2 ? '已作废' : label(a)) +
+          (i === 2 ? '已作廢' : label(a)) +
           '</option>'
       )
       .join('');
@@ -122,7 +190,7 @@
           '</span><span class="' +
           (i === 2 ? 'red' : !a.kill ? 'gold' : pin === i ? 'blue' : '') +
           '">' +
-          (i === 2 ? '已作废' : label(a)) +
+          (i === 2 ? '已作廢' : label(a)) +
           '</span></small></button>'
       )
       .join('');
@@ -135,10 +203,10 @@
       r.kill !== active.kill ||
       r.over !== active.over
     )
-      throw Error('模型与原档不一致，已停止回放');
+      throw Error('模型與原檔不一致，已停止回放');
     const checks = H.audit(r.trace, hp);
     if (checks.some((t) => t.issues.length) || checks.at(-1).kill !== r.kill)
-      throw Error('SP 或伤害合计未通过');
+      throw Error('SP 或傷害合計未透過');
     rows = r.trace;
     ledger = checks;
   }
@@ -147,7 +215,7 @@
     id = i;
     active = records[i];
     roles = [...H.roles];
-    if (active.o.slot) roles[active.o.slot] = '葛拉纳德';
+    if (active.o.slot) roles[active.o.slot] = '葛拉娜德';
     replay();
     turn = n ?? (active.focus - 1) / 2;
     if (tab === 'stats' || tab === 'buff') tab = 'board';
@@ -158,17 +226,17 @@
       tag(pad(i + 1) + ' / 16　' + stage(i), 'blue') +
       tag(
         (active.stage.endsWith('ET') ? '' : active.stage + ' · ') +
-          (active.et === 2 ? '双' : '单') +
+          (active.et === 2 ? '雙' : '單') +
           ' ET'
       ) +
       tag(grade(id), i === 2 ? 'red' : i < 4 ? 'gold' : 'mint');
-    $('#intro').innerHTML = (i < 4 ? '<span class="gold">仅看历史机制。 </span>' : '') + active.note;
+    $('#intro').innerHTML = (i < 4 ? '<span class="gold">僅看歷史機制。 </span>' : '') + active.note;
     $('#footer').textContent =
-      '原档复算通过 · ' +
+      '原檔複算透過 · ' +
       rows.length +
-      ' 个行动轮　/　首领 HP ' +
+      ' 個行動輪　/　首領 HP ' +
       fmt(hp) +
-      '　/　每轮包含后续敌方结算。所有成绩均为对应版本模拟。';
+      '　/　每輪包含後續敵方結算。所有成績均為對應版本模擬。';
     list();
     paint();
     if (autoScroll) {
@@ -199,17 +267,17 @@
       gain = active.total - hp;
     $('#metrics').innerHTML =
       metric(
-        id === 2 ? '作废记录 · 原超杀' : gain >= 0 ? '模拟超杀' : '距击杀还差',
-        yi(Math.abs(gain)) + '<small>亿</small>',
+        id === 2 ? '作廢記錄 · 原溢出傷害' : gain >= 0 ? '模擬溢出傷害' : '距擊殺還差',
+        yi(Math.abs(gain)) + '<small>億</small>',
         fmt(Math.abs(gain)),
         id === 2 ? 'red' : gain >= 0 ? 'mint' : 'gold'
       ) +
-      metric('全轴累计伤害', yi(active.total) + '<small>亿</small>', fmt(active.total)) +
-      metric('T' + t.t + ' 本轮伤害', yi(t.damage) + '<small>亿</small>', fmt(t.damage), 'blue') +
+      metric('全軸累計傷害', yi(active.total) + '<small>億</small>', fmt(active.total)) +
+      metric('T' + t.t + ' 本輪傷害', yi(t.damage) + '<small>億</small>', fmt(t.damage), 'blue') +
       metric(
-        '本轮结束 · 首领生命',
+        '本輪結束 · 首領生命',
         pct(s.sum),
-        s.left <= 0 ? 'T' + s.kill + ' 击杀' : fmt(s.left),
+        s.left <= 0 ? 'T' + s.kill + ' 擊殺' : fmt(s.left),
         s.left <= 0 ? 'mint' : ''
       );
     const y = (n) => 8 + Math.min(1, n / hp) * 83;
@@ -229,7 +297,7 @@
     const lines = [100, 50, 30, 0],
       yp = (q) => 8 + (1 - q / 100) * 83;
     $('#chart').innerHTML =
-      '<div class="chartbox"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="首领剩余生命曲线"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#45dfc5" stop-opacity=".23"/><stop offset="1" stop-color="#45dfc5" stop-opacity="0"/></linearGradient></defs>' +
+      '<div class="chartbox"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="首領剩餘生命曲線"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#45dfc5" stop-opacity=".23"/><stop offset="1" stop-color="#45dfc5" stop-opacity="0"/></linearGradient></defs>' +
       lines
         .map(
           (q) =>
@@ -266,7 +334,7 @@
             pct(r.sum) +
             '" aria-label="T' +
             r.t +
-            ' 剩余 ' +
+            ' 剩餘 ' +
             pct(r.sum) +
             '"></button>'
         )
@@ -281,7 +349,7 @@
           '" data-t="' +
           i +
           '" title="' +
-          (r.t === active.focus ? '关键回合 · ' : '') +
+          (r.t === active.focus ? '關鍵回合 · ' : '') +
           pct(r.sum) +
           '">T' +
           r.t +
@@ -290,33 +358,33 @@
       .join('');
     $('[data-do=back]').disabled = !turn;
     $('[data-do=next]').disabled = turn === rows.length - 1;
-    $('#compare').textContent = pin === id ? '取消固定' : '固定为对照';
+    $('#compare').textContent = pin === id ? '取消固定' : '固定為對照';
     $('#pinned').hidden = pin === null;
     if (ref)
       $('#pinned').innerHTML =
         '<div class="flex"><span>' +
         (pin === id
-          ? '已固定本轴，请选择另一条方案。'
-          : '<span class="blue">┄┄　对照 ' +
+          ? '已固定本軸，請選擇另一條方案。'
+          : '<span class="blue">┄┄　對照 ' +
             pad(pin + 1) +
             ' · ' +
             ref.title +
-            '</span>　全轴总伤差 ' +
+            '</span>　全軸總傷差 ' +
             diff(active.total - ref.total) +
             (ref.engine !== active.engine ? '　· 跨模型' : '')) +
         '</span><div class="tools">' +
-        button('diff', '逐轮对比') +
+        button('diff', '逐輪對比') +
         button('unpin', '移除') +
         '</div></div>';
   }
   function enemy(t) {
-    if (t.kill === t.t) return '击杀，无后续行动';
+    if (t.kill === t.t) return '擊殺，無後續行動';
     if (t.executed) return H.spell[t.executed] || t.executed;
     if (t.canceled || t.g === 3)
-      return (H.spell[t.queued] || (t.t === 7 ? '山脉斩' : '首领行动')) + ' · 已取消';
+      return (H.spell[t.queued] || (t.t === 7 ? '山脈斬' : '首領行動')) + ' · 已取消';
     if (t.breakActive) return '破防中';
-    if (t.t === rows.at(-1).t && !t.kill) return '本轴到此结束';
-    return t.t === 3 ? '与深海的契约' : t.t === 7 ? '山脉斩' : t.pressure ? '震撼大地者' : '大地支配者';
+    if (t.t === rows.at(-1).t && !t.kill) return '本軸到此結束';
+    return t.t === 3 ? '與深海的契約' : t.t === 7 ? '山脈斬' : t.pressure ? '震撼大地者' : '大地支配者';
   }
   function attackArea(t) {
     if (t.executed === 'C1') return Array.from({ length: 25 }, (_, i) => i);
@@ -339,7 +407,7 @@
       target = a.find((v) => v.a === focus) || a.at(-1);
     const hit = attackArea(t),
       g = H.hero[t.g];
-    const title = 'T' + t.t + '　出手顺序　' + tag(a.length + ' 人', 'blue');
+    const title = 'T' + t.t + '　出手順序　' + tag(a.length + ' 人', 'blue');
     const act =
       '<div class="sheet"><div class="act cols"><span>#</span><span>角色</span><span>操作</span><span>位置</span><span>SP</span></div>' +
       a
@@ -366,7 +434,7 @@
         )
         .join('') +
       '</div>' +
-      (t.t === 1 ? note('先制　黛安娜召唤 ET001，另计 3 SP。') : '');
+      (t.t === 1 ? note('先制　黛安娜召喚 ET001，另計 3 SP。') : '');
     const tiles = Array.from({ length: 25 }, (_, n) => {
       const p = n + 4 - 2 * (n % 5),
         j = a.findIndex((c) => c.pos === p),
@@ -399,8 +467,8 @@
       '<div class="grid">' +
       tiles +
       '</div><div class="tip">' +
-      (hit.length ? '<span class="red">红框</span> 敌方范围　' : '') +
-      '<span class="mint">青框</span> 当前角色　数字为出手顺序</div>' +
+      (hit.length ? '<span class="red">紅框</span> 敵方範圍　' : '') +
+      '<span class="mint">青框</span> 目前角色　數字為出手順序</div>' +
       note(
         roles[target.a] +
           ' · ' +
@@ -408,33 +476,33 @@
           (target.b ? ' L' + target.b : '') +
           '　' +
           (target.damage
-            ? '直伤 ' + fmt(target.damage)
+            ? '直傷 ' + fmt(target.damage)
             : target.free
-              ? '变身免费重放'
+              ? '變身免費重放'
               : '消耗 ' + target.sp + ' SP') +
-          (target.readyAt > t.t ? '　释放时预计 T' + target.readyAt + ' 转好' : '')
+          (target.readyAt > t.t ? '　釋放時預估 T' + target.readyAt + ' 轉好' : '')
       );
     const amt = t.returns + Math.max(0, (t.queenSP || 0) - 1);
     const sp =
       '<div class="subtle">' +
-      row('起始 / 支出 / 结余', t.start + ' / ' + t.spend + ' / ' + t.end, 'mint') +
+      row('起始 / 支出 / 結餘', t.start + ' / ' + t.spend + ' / ' + t.end, 'mint') +
       '<div class="bar"><i style="width:' +
       (t.spend / t.start) * 100 +
       '%"></i></div>' +
-      note('预约后余 ' + (t.start - s.paid) + '，回复 ' + amt + '，上限 30。') +
+      note('預約後餘 ' + (t.start - s.paid) + '，恢復 ' + amt + '，上限 30。') +
       '</div>';
     const idx = rows.findIndex((v) => v.g),
       base = rows[idx - 1],
       gauge = base ? base.links + (7500 * base.sum) / hp : 0;
     const extras = [
-      target.et != null ? 'ET ' + target.et + ' 层' : '',
-      target.hasWhite ? '纯白' : '',
-      target.propAura ? '十字光环' : '',
-      target.inn ? '客栈' : '',
+      target.et != null ? 'ET ' + target.et + ' 層' : '',
+      target.hasWhite ? '純白' : '',
+      target.propAura ? '十字光環' : '',
+      target.inn ? '客棧' : '',
       target.shrine ? '巫女' : '',
-      target.dream ? '贪梦' : '',
+      target.dream ? '貪夢' : '',
       target.queenPct ? '女王 +' + target.queenPct + '%' : '',
-      target.stacks ? target.stacks + ' 层' : '',
+      target.stacks ? target.stacks + ' 層' : '',
     ].filter(Boolean);
     return (
       '<div class="layout">' +
@@ -443,20 +511,20 @@
       '<div class="stack">' +
       box(
         '回合事件',
-        row('兰斯洛特', g || '—', 'gold') +
-          row('首领', enemy(t)) +
-          (t.queued ? row('预约', H.spell[t.queued]) : '') +
-          (turn === idx && base ? note('行动前充能 ' + gauge.toFixed(3) + ' / 1,000') : '')
+        row('蘭斯洛特', g || '—', 'gold') +
+          row('首領', enemy(t)) +
+          (t.queued ? row('預約', H.spell[t.queued]) : '') +
+          (turn === idx && base ? note('行動前充能 ' + gauge.toFixed(3) + ' / 1,000') : '')
       ) +
       box('SP 核算', sp) +
       box(
-        '连锁与增益',
-        row('累计连锁', fmt(t.links), 'blue') +
+        '連鎖與增益',
+        row('累計連鎖', fmt(t.links), 'blue') +
           (extras.length
             ? '<div class="tags" style="margin-top:10px">' +
               extras.map((v) => tag(v)).join('') +
               '</div>'
-            : note('选中双核的攻击，查看该次出手记录的增益。'))
+            : note('選取雙核的攻擊，檢視該次出手記錄的增益。'))
       ) +
       '</div></div>'
     );
@@ -473,35 +541,35 @@
       links = rows[turn - 1]?.links || 0;
     const kill = t.kill === t.t && last && t.sum - last.damage < hp && t.dot === 0;
     const detail = box(
-      'T' + t.t + '　伤害构成',
+      'T' + t.t + '　傷害構成',
       c.map((x) => row(roles[x.a] + ' · ' + H.names[x.k], fmt(x.damage))).join('') +
-        row('其余伤害（含召唤）', fmt(other)) +
-        row('持续伤害（含敌方结算）', fmt(t.dot), 'blue') +
+        row('其餘傷害（含召喚）', fmt(other)) +
+        row('持續傷害（含敵方結算）', fmt(t.dot), 'blue') +
         '<div class="line"></div>' +
-        row('本轮合计', fmt(t.damage), 'mint') +
-        row('轮前累计', fmt(s.pre)) +
-        row('轮后累计', fmt(s.sum)) +
+        row('本輪合計', fmt(t.damage), 'mint') +
+        row('輪前累計', fmt(s.pre)) +
+        row('輪後累計', fmt(s.sum)) +
         (kill
           ? '<div class="subtle" style="margin-top:12px">' +
-            row('末击前剩余', fmt(hp - (s.sum - last.damage))) +
-            row('末击超杀', fmt(s.sum - hp), 'mint') +
+            row('末擊前剩餘', fmt(hp - (s.sum - last.damage))) +
+            row('末擊溢出傷害', fmt(s.sum - hp), 'mint') +
             note(fmt(last.damage) + ' − ' + fmt(hp - (s.sum - last.damage)) + ' = ' + fmt(s.sum - hp)) +
             '</div>'
           : '')
     );
     const hpbox = box(
-      '血线与充能',
-      row('行动前', pct(s.pre)) +
-        row('直伤结算后', pct(s.pre + atk)) +
-        row('我方结算后', pct(afterOwn)) +
-        row('敌方结算后', pct(t.sum)) +
+      '血線與充能',
+      row('行動前', pct(s.pre)) +
+        row('直傷結算後', pct(s.pre + atk)) +
+        row('我方結算後', pct(afterOwn)) +
+        row('敵方結算後', pct(t.sum)) +
         '<div class="line"></div>' +
-        row('相对 50% 血线', diff(afterOwn - hp * 0.5)) +
-        row('相对 30% 血线', diff(afterOwn - hp * 0.7)) +
-        note('以我方结算后为准。正数表示已越过血线，负数表示还差多少伤害。') +
+        row('相對 50% 血線', diff(afterOwn - hp * 0.5)) +
+        row('相對 30% 血線', diff(afterOwn - hp * 0.7)) +
+        note('以我方結算後為準。正數表示已越過血線，負數表示還差多少傷害。') +
         '<div class="line"></div>' +
-        row('轮前充能（未封顶）', (links + (s.pre / hp) * 7500).toFixed(3), 'gold') +
-        note(links + ' 链 + ' + ((s.pre / hp) * 100).toFixed(5) + '% × 75。仅用于核对首次召唤。')
+        row('輪前充能（未封頂）', (links + (s.pre / hp) * 7500).toFixed(3), 'gold') +
+        note(links + ' 連鎖 + ' + ((s.pre / hp) * 100).toFixed(5) + '% × 75。僅用於核對首次召喚。')
     );
     const details = c
       .map((x) =>
@@ -517,7 +585,7 @@
             fmt(x.damage) +
             '</summary>' +
             table(
-              ['部位', '层数', '起始链', '结算链', '伤害'],
+              ['部位', '層數', '起始連鎖', '結算連鎖', '傷害'],
               x.detail.map((r) => [
                 [r.cell, r.stacks ?? '—', r.before ?? '—', r.chain ?? '—', fmt(r.damage)],
               ])
@@ -531,9 +599,9 @@
       hpbox +
       '</div><div style="height:12px"></div>' +
       box(
-        '逐轮账目　<span class="tip">点选一行切换回合</span>',
+        '逐輪賬目　<span class="tip">點選一行切換回合</span>',
         table(
-          ['回合', 'SP 起 / 支 / 余', '累计链', '本轮伤害', '其中敌方跳伤', '累计伤害', '剩余 HP'],
+          ['回合', 'SP 起 / 支 / 餘', '累計連鎖', '本輪傷害', '其中敵方跳傷', '累計傷害', '剩餘 HP'],
           rows.map((r, i) => [
             [
               'T' + r.t,
@@ -550,23 +618,49 @@
       )
     );
   }
+  // Keep the historical model and its original effect keys intact.
+  const effectLabels = new Map([
+    ['SP 减费', 'SP 減費'],
+    ['光环属性伤害', '光環屬性傷害'],
+    ['光环暴击率', '光環致命率'],
+    ['光环来源', '光環來源'],
+    ['光环防护罩', '光環防護罩'],
+    ['再生护盾', '再生護盾'],
+    ['十字光环（属性伤害＋暴击率）', '十字光環（屬性傷害＋致命率）'],
+    ['增强', '增強'],
+    ['天守爆发 3 · 连锁强化', '天守爆發 3 · 連鎖強化'],
+    ['属性伤害', '屬性傷害'],
+    ['持续回 SP', '持續回 SP'],
+    ['持续治疗', '持續治療'],
+    ['攻击力', '攻擊力'],
+    ['明月变身', '明月變身'],
+    ['暴击伤害', '致命傷害'],
+    ['暴击率', '致命率'],
+    ['能量护盾', '能量防衛'],
+    ['连锁伤害', '連鎖傷害'],
+    ['连锁强化', '連鎖強化'],
+    ['连锁条件增强', '連鎖條件增強'],
+    ['防护罩', '防護罩'],
+    ['魔法匠心·自身防护罩', '魔法革新者·自身防護罩'],
+  ]);
+  const localEffect = (name) => name.replace(/^[^×]+?(?= ×|$)/, (key) => effectLabels.get(key) ?? key);
   function buffs() {
     const t = rows[turn],
       d = rows.find((r) => r.dispel?.rows?.length),
       v = d?.dispel;
     const pressure = v
       ? table(
-          ['角色', '位置', '增益数', '水压结果'],
+          ['角色', '位置', '增益數', '水壓結果'],
           v.rows.map((r) => [
             [
               roles[r.a],
               r.position || H.pos(d.support.pos[r.a]),
               r.count,
-              r.clear ? '<span class="red">驱散</span>' : '<span class="mint">保留</span>',
+              r.clear ? '<span class="red">驅散</span>' : '<span class="mint">保留</span>',
             ],
           ])
         ) +
-        note('T' + v.u + ' 水压 · 达到 ' + v.limit + ' 项触发。点开角色查看该版本的逐项计数。') +
+        note('T' + v.u + ' 水壓 · 達到 ' + v.limit + ' 項觸發。點開角色檢視該版本的逐項計數。') +
         v.rows
           .map(
             (r) =>
@@ -574,48 +668,48 @@
               roles[r.a] +
               ' · ' +
               r.count +
-              ' 项</summary>' +
+              ' 項</summary>' +
               note(
                 (r.entries || [])
                   .map(
                     (x) =>
                       (H.names[x.source] ? H.names[x.source] + ' / ' : '') +
-                      x.effect +
+                      localEffect(x.effect) +
                       (x.n > 1 ? ' ×' + x.n : '')
                   )
-                  .join('　·　') || '此版只记录总数。'
+                  .join('　·　') || '此版只記錄總數。'
               ) +
               '</details>'
           )
           .join('')
       : note(
           rows.some((r) => r.executed === 'C1')
-            ? '此版没有逐人增益记录。'
-            : '本轴的结算范围内没有执行收缩水压。'
+            ? '此版沒有逐人增益記錄。'
+            : '本軸的結算範圍內沒有執行收縮水壓。'
         );
     const life = active.life?.find((v) => v[0] === t.t + 1)?.[1];
     const hits = t.life?.length
       ? table(
-          ['双核', '受击前', '伤害', '剩余生命'],
+          ['雙核', '受擊前', '傷害', '剩餘生命'],
           t.life.map((x) => [[roles[x.actor], fmt(x.hp0), fmt(x.hit), fmt(x.left)]])
         )
-      : note('本轮没有记录双核受击。');
+      : note('本輪沒有記錄雙核受擊。');
     const allhp = life
-      ? '<div class="line"></div><h3>原始存档 · T' +
+      ? '<div class="line"></div><h3>原始存檔 · T' +
         (t.t + 1) +
-        ' 生存复核</h3>' +
+        ' 生存複核</h3>' +
         table(
-          ['队员', '生命余量'],
+          ['隊員', '生命餘量'],
           life.map((n, i) => [
             [roles[i], '<span class="' + (n < 500 ? 'gold' : '') + '">' + fmt(n) + '</span>'],
           ])
         ) +
-        note('独立生存表取该轮受击后的数值。部分版本的回合治疗时点与双核模型不同。')
-      : note('本轮没有单独的全队生存表。');
+        note('獨立生存表取該輪受擊後的數值。部分版本的回合治療時點與雙核模型不同。')
+      : note('本輪沒有單獨的全隊生存表。');
     return (
       '<div class="layout two">' +
-      box('全轴水压检查', pressure) +
-      box('T' + t.t + ' → T' + (t.t + 1) + '　双核受击', hits + allhp) +
+      box('全軸水壓檢查', pressure) +
+      box('T' + t.t + ' → T' + (t.t + 1) + '　雙核受擊', hits + allhp) +
       '</div>'
     );
   }
@@ -626,9 +720,9 @@
         ['f', 'n'].map(
           (p) =>
             '<label>' +
-            (p === 'f' ? '达菲' : '内肯') +
+            (p === 'f' ? '達非' : '涅肯') +
             ' · ' +
-            { a: '魔法力', c: '暴击率 %', d: '暴击伤害 %' }[k] +
+            { a: '魔法力', c: '致命率 %', d: '致命傷害 %' }[k] +
             '<input name="' +
             p +
             k +
@@ -647,24 +741,24 @@
     return (
       '<div class="layout two">' +
       box(
-        '保持站位与顺序，替换双核面板',
+        '保持站位與順序，替換雙核面板',
         '<form id="trial"><div class="fields">' +
           fields +
-          '</div><div class="actions"><button class="solid" type="submit">按本版试算</button><button type="reset">恢复原值</button></div></form>' +
-          note('只计算当前方案，不会写回原档。手填属性不代表实际可配装备，生存表仍对应原始面板。')
+          '</div><div class="actions"><button class="solid" type="submit">按本版試算</button><button type="reset">恢復原值</button></div></form>' +
+          note('只計算目前方案，不會寫回原檔。手填屬性不代表實際可配裝備，生存表仍對應原始面板。')
       ) +
       box(
-        '试算对照',
+        '試算對照',
         '<div id="result">' +
-          row('历史累计', fmt(active.total)) +
-          row(active.kill ? '模拟超杀' : '距离击杀', fmt(Math.abs(active.total - hp)), 'mint') +
-          note('修改左侧数值，查看总伤变化和关键血线。') +
+          row('歷史累計', fmt(active.total)) +
+          row(active.kill ? '模擬溢出傷害' : '距離擊殺', fmt(Math.abs(active.total - hp)), 'mint') +
+          note('修改左側數值，檢視總傷變化和關鍵血線。') +
           '</div><div class="line"></div>' +
           table(
-            ['原档', '魔法力', 'HP', '物防', '风伤'],
+            ['原檔', '魔法力', 'HP', '物防', '風傷'],
             ['f', 'n'].map((k) => [
               [
-                k === 'f' ? '达菲' : '内肯',
+                k === 'f' ? '達非' : '涅肯',
                 o[k + 'a'],
                 fmt(o[k + 'h']),
                 o[k + 'def'] + '%',
@@ -673,8 +767,8 @@
             ])
           ) +
           note(
-            (o.allCrit ? '全程按必暴结算。' : '按当时的暴击规则结算。') +
-              (id === 2 ? '此版存在女王冷却错误。' : '')
+            (o.allCrit ? '全程按必暴結算。' : '按當時的致命規則結算。') +
+              (id === 2 ? '此版存在女王冷卻錯誤。' : '')
           )
       ) +
       '</div>'
@@ -696,30 +790,30 @@
       (!next.kill && next.trace.length !== rows.length)
     ) {
       result.innerHTML =
-        '<p class="gold">本面板没有完成原轴。</p>' +
-        note('请检查充能、SP、首领行动或角色存活。未计算超杀。');
+        '<p class="gold">本面板沒有完成原軸。</p>' +
+        note('請檢查充能、SP、首領行動或角色存活。未計算溢出傷害。');
       return;
     }
     const delta = next.total - active.total;
     result.innerHTML =
-      row('试算累计', fmt(next.total)) +
-      row('与原档相差', diff(delta), delta < 0 ? 'gold' : 'mint') +
-      row(next.kill ? 'T' + next.kill + ' 模拟超杀' : '距击杀还差', fmt(Math.abs(next.total - hp))) +
+      row('試算累計', fmt(next.total)) +
+      row('與原檔相差', diff(delta), delta < 0 ? 'gold' : 'mint') +
+      row(next.kill ? 'T' + next.kill + ' 模擬溢出傷害' : '距擊殺還差', fmt(Math.abs(next.total - hp))) +
       table(
-        ['回合', '原剩余', '试算剩余', '首领执行'],
+        ['回合', '原剩餘', '試算剩餘', '首領執行'],
         next.trace.map((t, i) => [
           ['T' + t.t, pct(rows[i].sum), pct(t.sum), H.spell[t.executed] || '—'],
         ])
       ) +
       note(
-        '同版伤害试算，未重新验证全队生存。' +
-          (next.trace.some((r, i) => r.executed !== rows[i].executed) ? '首领行动已变化。' : '')
+        '同版傷害試算，未重新驗證全隊生存。' +
+          (next.trace.some((r, i) => r.executed !== rows[i].executed) ? '首領行動已變化。' : '')
       );
   }
   function comparison() {
     const b = records[pin];
     const selector =
-      '<select aria-label="选择对照方案" id="ref">' +
+      '<select aria-label="選擇對照方案" id="ref">' +
       records
         .map((c, i) =>
           i === id
@@ -736,10 +830,10 @@
         )
         .join('') +
       '</select>';
-    if (!b || pin === id) return box('选一条方案作对照', button('suggest', '与相邻方案对比'));
+    if (!b || pin === id) return box('選一條方案作對照', button('suggest', '與相鄰方案對比'));
     const n = Math.max(rows.length, b.rows.length);
     const amount = table(
-      ['回合', '当前累计', '对照累计', '累计差值', '当前 SP 余', '对照 SP 余'],
+      ['回合', '目前累計', '對照累計', '累計差值', '目前 SP 餘', '對照 SP 餘'],
       Array.from({ length: n }, (_, i) => {
         const a = rows[i],
           r = b.rows[i];
@@ -758,7 +852,7 @@
     );
     const cast = (t, q) => {
       const names = [...H.roles];
-      if (q.o.slot) names[q.o.slot] = '葛拉纳德';
+      if (q.o.slot) names[q.o.slot] = '葛拉娜德';
       return H.actors(t).map(
         (c) =>
           names[c.a] +
@@ -776,7 +870,7 @@
       q = b.rows[turn] ? cast(b.rows[turn], b) : [];
     const orders = q.length
       ? table(
-          ['顺序', '当前方案', '对照方案'],
+          ['順序', '目前方案', '對照方案'],
           Array.from({ length: Math.max(a.length, q.length) }, (_, i) => [
             [
               i + 1,
@@ -785,16 +879,16 @@
             ],
           ])
         )
-      : note('对照方案在这一轮之前已经结束。');
+      : note('對照方案在這一輪之前已經結束。');
     return box(
-      '对照方案　' + selector,
+      '對照方案　' + selector,
       note(
-        '青色实线为当前方案，蓝色虚线为对照。差值按当前累计减对照累计计算。不同版本、不同面板的差异不能单独归因于站位。'
+        '青色實線為目前方案，藍色虛線為對照。差值按目前累計減對照累計計算。不同版本、不同面板的差異不能單獨歸因於站位。'
       ) +
         amount +
         '<div class="line"></div><h3>T' +
         rows[turn].t +
-        '　逐位对照</h3>' +
+        '　逐位對照</h3>' +
         orders
     );
   }
@@ -802,7 +896,7 @@
     chart();
     all('[data-tab]').forEach((b) => b.classList.toggle('on', tab === b.dataset.tab));
     $('#detail').innerHTML = { board, math, buff: buffs, stats, diff: comparison }[tab]();
-    $('#play').textContent = handle ? 'Ⅱ 暂停' : turn === rows.length - 1 ? '▶ 重播' : '▶ 播放';
+    $('#play').textContent = handle ? 'Ⅱ 暫停' : turn === rows.length - 1 ? '▶ 重播' : '▶ 播放';
   }
   function go(i) {
     turn = Math.min(rows.length - 1, Math.max(0, i));
@@ -860,8 +954,8 @@
       r.boss = enemy(t);
       r.area = attackArea(t);
       r.note =
-        (t.g === 4 ? '狂潮的直接伤害需手动补充。' : '') +
-        (i === 0 ? '历史方案，导入后按自由模型估算。' : '');
+        (t.g === 4 ? '狂潮的直接傷害需手動補充。' : '') +
+        (i === 0 ? '歷史方案，匯入後按自由模型估算。' : '');
     });
     const data = JSON.stringify(Tide.clean(p), null, 2);
     const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
@@ -872,8 +966,8 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     tell(
       wave.length
-        ? '已保留狂潮，请用潮汐 0.3 或以上版本导入。'
-        : '已导出 JSON，可在潮汐自由排轴中导入。'
+        ? '已保留狂潮，請用潮汐 0.3 或以上版本匯入。'
+        : '已匯出 JSON，可在潮汐自由排軸中匯入。'
     );
   }
   function switchMode() {
@@ -882,7 +976,7 @@
       tab = 'board';
       paint();
     }
-    $('[data-do=present]').textContent = on ? '退出演示' : '演示模式';
+    $('[data-do=present]').textContent = on ? '退出示範' : '示範模式';
     window.scrollTo(0, 0);
   }
   const commands = {
@@ -920,8 +1014,8 @@
       $('#status').textContent =
         '已重新核算 ' +
         rows.length +
-        ' 轮，出手、费用、连锁和伤害均与原档一致。' +
-        (id === 2 ? '旧版的冷却错误仍然存在。' : '');
+        ' 輪，出手、費用、連鎖和傷害均與原檔一致。' +
+        (id === 2 ? '舊版的冷卻錯誤仍然存在。' : '');
       tab = 'math';
       paint();
     },
@@ -981,7 +1075,7 @@
   });
   document.addEventListener('keydown', (e) => {
     if (
-      $('#modal').open ||
+      $('#modal').open || live.open ||
       e.ctrlKey ||
       e.altKey ||
       e.metaKey ||
@@ -1010,7 +1104,7 @@
     $('#loading').hidden = true;
   } catch (e) {
     $('#app').hidden = true;
-    $('#loading').textContent = '读取失败 · ' + e.message;
+    $('#loading').textContent = '讀取失敗 · ' + e.message;
     console.error(e);
   }
 })();

@@ -4,42 +4,42 @@
 function createHistory(engines, tables) {
   const names = [
     '普攻',
-    '水上精灵',
-    '纯白祝福',
-    '贪梦之星',
-    '顶尖偶像',
-    'B级偶像',
-    '客栈晴晖',
-    '未知探究者',
-    '反乌托邦',
-    '暗黑圣女',
-    '温泉管理员',
-    '奇迹玫瑰',
-    '天守传人',
-    '纠察队',
+    '水上精靈',
+    '純白的祝福',
+    '貪婪之星',
+    '頂尖偶像',
+    'B級偶像',
+    '客棧暖陽',
+    '未知的探究者',
+    '反烏托邦',
+    '暗黑聖女',
+    '溫泉管理者',
+    '奇蹟玫瑰',
+    '天守繼承者',
+    '糾察隊',
     'ET001',
-    '神枪手',
-    '白绫轻缠',
+    '致命之眼',
+    '殘破木乃伊',
     '暑假',
     '明月',
-    '机智恋人',
+    '詭計戀人',
     '葛洛堤女王',
-    '净化巫女',
-    '魔法匠心',
+    '淨化巫女',
+    '魔法革新者',
   ];
   const roles = [
     '芮彼泰雅',
-    '海伦娜',
+    '海倫娜',
     '黛安娜',
-    '黎维塔',
-    '克蕾西亚',
+    '黎維塔',
+    '克蕾西亞',
     'ET001',
-    '内肯达莉亚',
-    '达菲',
-    'ET 二号',
+    '涅肯達莉亞',
+    '達非',
+    'ET 二號',
   ];
-  const hero = ['', '辉煌武技', '湖畔庇佑', '救赎之击', '阿隆戴特的狂潮'];
-  const spell = { C1: '收缩水压', C2: '水雷', C4: '海啸的彼岸' };
+  const hero = ['', '輝煌武技', '湖畔庇佑', '救贖之擊', '阿隆戴特的狂潮'];
+  const spell = { C1: '收縮水壓', C2: '水雷', C4: '海嘯的彼岸' };
   const pos = (p) => 'ABCDE'[Math.floor(p / 5)] + (1 + (p % 5));
   const cache = new Map();
   function model(key, slot = 0, expanded = false) {
@@ -132,15 +132,15 @@ function createHistory(engines, tables) {
       const end = Math.min(30, t.start - paid + t.returns + Math.max(0, (t.queenSP || 0) - 1));
       sum += t.damage;
       if (!kill && sum >= hp) kill = t.t + (sum - (t.enemyTick || 0) < hp ? 1 : 0);
-      if (t.t !== 2 * i + 1) issues.push('回合不连续');
+      if (t.t !== 2 * i + 1) issues.push('回合不連續');
       if (p.length !== new Set(p).size || p.some((p) => !Number.isInteger(p) || p < 0 || p > 24))
-        issues.push('站位冲突');
-      if (new Set(a.map((c) => c.a)).size !== a.length) issues.push('出手重复');
-      if (prev && Math.min(prev.end + 12, 30) !== t.start) issues.push('回合回复');
-      if (paid !== t.spend || end !== t.end) issues.push('SP 账目');
+        issues.push('站位衝突');
+      if (new Set(a.map((c) => c.a)).size !== a.length) issues.push('出手重複');
+      if (prev && Math.min(prev.end + 12, 30) !== t.start) issues.push('回合恢復');
+      if (paid !== t.spend || end !== t.end) issues.push('SP 賬目');
       if (t.start < paid) issues.push('SP 不足');
-      if (t.sum !== sum) issues.push('累计伤害');
-      if (t.pre != null && pre !== t.pre) issues.push('起始伤害');
+      if (t.sum !== sum) issues.push('累計傷害');
+      if (t.pre != null && pre !== t.pre) issues.push('起始傷害');
       prev = t;
       return {
         t: t.t,

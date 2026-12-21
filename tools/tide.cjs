@@ -1,0 +1,134 @@
+'use strict';
+// Machine interface. stdout is a single bounded JSON value, even for many workers.
+const {parseArgs}=require('node:util');
+const {open,best,get}=require('./ai/store.cjs');
+const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
+const commands={
+  compare:'seeds',mix:'seeds take budget workers random',
+  challenge:'target rounds budget random seeds',
+  status:'since',best:'target tier et crit limit',solve:'target tier et crit limit seeds workers budget mode random',
+  progress:'since',turn:'id turn',skill:'id level potential',gear:'id',boss:'',
+  'catalog-add':'version file','season-new':'id version boss benchmark seeds','season-activate':'id'
+};
+function parse(argv){
+  const [cmd='status',...args]=argv;
+  check(Object.hasOwn(commands,cmd),'請使用 '+Object.keys(commands).join(' / '));
+  const keys=commands[cmd].split(' ').filter(Boolean);
+  if(!['catalog-add','season-activate'].includes(cmd))keys.push('season');
+  const opts=Object.fromEntries(keys.map(key=>[key,{type:'string'}]));
+  const {values,tokens}=parseArgs({args,options:opts,tokens:true});
+  check(new Set(tokens.map(t=>t.name)).size===tokens.length,'參數不可重複');
+  for(const [k,v] of Object.entries(values)){
+    check(v.length>0,'不可留空 '+k);
+    if(['target','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds'].includes(k)){
+      check(/^\d+$/.test(v)&&Number.isSafeInteger(+v),'需為正整數或零 '+k);
+      values[k]=+v;
+    }
+  }
+  if(values.seeds)values.seeds=values.seeds.split(',');
+  return {cmd,o:values};
+}
+function delta(value,since){
+  const cursor=hash(value).slice(0,16);
+  return cursor===since?{cursor,unchanged:true}:{cursor,...value};
+}
+function rebuild(file){
+  const {execFileSync}=require('node:child_process');
+  execFileSync(process.execPath,[require.resolve('./'+file+'.cjs'),'build'],{windowsHide:true,stdio:'pipe'});
+}
+async function main(argv){
+  const {cmd,o}=parse(argv);
+  if(cmd==='catalog-add'){
+    check(o.version&&o.file,'需要 --version 和 --file');
+    const stats=publish(o.version,o.file);
+    const c=catalog(o.version);c.db.close();
+    return stats;
+  }
+  if(cmd==='season-activate'){
+    const changed=require('./ai/season.cjs').activate(o.id);
+    rebuild('build');
+    rebuild('history');
+    return {active:changed.active,archived:changed.archived};
+  }
+  const write=['solve','challenge','mix'].includes(cmd);
+  const ctx=open(o.season,write||cmd==='season-new'||cmd==='compare');
+  const {db,m,scope}=ctx;
+  const season=m.id;
+  const refresh=write&&ctx.dir===require('./ai/catalog.cjs').active;
+  const count=()=>db.prepare('SELECT (SELECT count(*) FROM plan)+(SELECT count(*) FROM trials_t13) n').get().n;
+  const before=refresh?count():0;
+  try{
+    check(!ctx.frozen||!write,'封存庫只供查詢和重播，請先啟用或新建期別');
+    if(cmd==='compare')return require('./ai/mix.cjs').compare(ctx,o);
+    if(cmd==='mix'){
+      check(o.budget===undefined||o.budget>0,'budget 需大於零');
+      check(o.workers===undefined||o.workers>=1&&o.workers<=16,'workers 1～16');
+      check(o.random===undefined||o.random<=0xffffffff,'random 超出範圍');
+      const summary=require('./ai/mix.cjs').mix(ctx,o);
+      if(o.budget&&summary.top.length&&!summary.top[0].won){
+        const result=await require('./ai/solve.cjs').solve(ctx,{seeds:summary.top.map(r=>r.id),mode:'auto',
+          workers:o.workers??2,budget:o.budget,random:o.random??1});
+        summary.refine={computed:result.computed,duplicates:result.duplicates,wins:result.wins};
+        if(result.top[0]?.gap<summary.top[0].gap)summary.refine.best=result.top[0];
+        summary.top.length=1;
+      }
+      return summary;
+    }
+    if(cmd==='challenge')return require('./ai/challenge.cjs').challenge(ctx,o);
+    if(cmd==='season-new'){
+      check(o.boss&&o.seeds&&o.id&&o.benchmark,'需要 --boss --seeds --id --benchmark');
+      return require('./ai/season.cjs').create(ctx,o);
+    }
+    if(cmd==='status'){
+      const counts=db.prepare("SELECT count(*) plans,sum(rule=?) eligible,sum(num=0) discoveries FROM plan").get(m.rule);
+      return delta({season,rev:scope.slice(0,16),catalog:m.catalog,boss:m.event.boss.name,rule:m.rule,...counts,
+        next:'node tools/tide.cjs best --target 13 --tier both --et 2 --crit 1'},o.since);
+    }
+    if(cmd==='progress'){
+      const totals=db.prepare("SELECT count(*) jobs,count(CASE WHEN expires>=unixepoch() THEN 1 END) running,coalesce(sum(json_extract(checkpoint,'$.attempted')),0) attempted,coalesce(sum(json_extract(checkpoint,'$.evaluated')),0) computed FROM job").get();
+      const recent=db.prepare("SELECT seed,json_extract(checkpoint,'$.bestId') best,json_extract(checkpoint,'$.attempted') attempted FROM job ORDER BY rowid DESC LIMIT 3").all();
+      const wins=db.prepare("SELECT id FROM plan WHERE kill=target AND total>=needed AND rule=? ORDER BY total DESC LIMIT 5").all(m.rule).map(r=>r.id);
+      return delta({season,...totals,duplicates:totals.attempted-totals.computed,recent,wins},o.since);
+    }
+    if(cmd==='boss')return {season,...m.event.boss,benchmark:m.benchmark};
+    if(cmd==='turn'){
+      const c=get(db,o.id||'');
+      check(o.turn%2===1&&o.turn<=c.target,'turn 請填方案內的奇數回合');
+      const j=(o.turn-1)/2,[hero,pos,order,a]=c.data.turns[j];
+      return {season,id:c.id,turn:o.turn,hero,roundDamage:c.meta.damage[j],
+        actions:order.map(i=>[c.data.units[i][0],pos[i],a[i]>>2,a[i]&3])};
+    }
+    if(cmd==='skill'||cmd==='gear'){
+      const c=catalog(m.catalog);
+      try{
+        check(o.id,'需要 --id');
+        const {owner,value}=c.one(cmd==='gear'?'gear':'costume',o.id);
+        if(cmd==='gear'){
+          const {name,part,main1,main2,sub,fixedRef}=value;
+          return {season,id:o.id,owner,name,part,main1,main2,fixedRef,sub:sub.map(t=>t.key)};
+        }
+        const v=value.rows.find(r=>r.level===(o.level??5)&&+r.potential===(o.potential??1));
+        check(v,'等級 0～5，潛能 0 或 1');
+        return {season,id:o.id,owner,name:value.costumeName,mapped:m.event.skillIds.includes(o.id),base:v};
+      }finally{c.db.close()}
+    }
+    const filters={target:o.target??13,tier:o.tier??(o.target===15?'weapon':'both'),et:o.et??2,crit:o.crit??1,limit:o.limit??3};
+    if(cmd==='best')return {season,rule:m.rule,...filters,top:best(db,m,filters)};
+    if(o.seeds){
+      check(!['tier','et','crit','limit'].some(k=>k in o),'指定 seeds 時請勿混用自動選種參數');
+      const targets=new Set(o.seeds.map(id=>get(db,id).target));
+      check(targets.size===1&&(o.target===undefined||targets.has(o.target)),'不同目標回合請分批執行');
+    }
+    const seeds=o.seeds||best(db,m,filters).map(r=>r.id);
+    check(seeds.length,'無符合條件的本期種子');
+    check(o.budget,'請用 --budget 指定每條種子的累計提案上限');
+    return await require('./ai/solve.cjs').solve(ctx,{seeds,mode:o.mode||'auto',budget:o.budget,workers:o.workers??2,random:o.random??1});
+  }finally{
+    const changed=refresh&&count()!==before;
+    db.close();
+    if(changed)rebuild('history');
+  }
+}
+main(process.argv.slice(2)).then(value=>console.log(JSON.stringify(value))).catch(err=>{
+  console.error(JSON.stringify({error:err.message.slice(0,300)}));process.exitCode=1;
+});

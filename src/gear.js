@@ -19,7 +19,7 @@ function buildGear(db) {
     locked: 'auto',
     exclusive: true,
     def: 'DEF',
-    ref: 24,
+    ref: 22,
     adv: true,
     rate: 80,
     cd: 100,
@@ -106,7 +106,7 @@ function buildGear(db) {
           });
         }
     }
-    if (!choices.length) throw Error(h.id + ' ' + slot + ' 没有对应部位');
+    if (!choices.length) throw Error(h.id + ' ' + slot + ' 沒有對應部位');
     return choices;
   }
   function optimize(hid, config = {}) {
@@ -180,12 +180,12 @@ function buildGear(db) {
           used.push(k);
           add(sum, { [k]: p.sub[k][1] });
         }
-      if (used.length !== 3) throw Error('非法副属性');
+      if (used.length !== 3) throw Error('副詞條無效');
       add(x, sum);
       return { id: p.id, name: p.name, slot: p.slot, main: p.main, base: p.base, ex: p.ex, used, sum };
     });
     let panel = final(x, a, o);
-    if (Math.abs(panel.score - best.score) > 1e-5) throw Error('配装复算失败');
+    if (Math.abs(panel.score - best.score) > 1e-5) throw Error('配裝複算失敗');
     return { ...best, panel, x, id: hid, checked, config: o };
   }
   function params(f, n) {
