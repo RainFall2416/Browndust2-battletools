@@ -53,6 +53,23 @@ function createSchema(db) {
       json_extract(record,'$.kill'),fingerprint,
       json_extract(record,'$.kill')=13 AND json_extract(record,'$.total')>=json_extract(record,'$.needed')
     FROM trials`);
+  // A stable, per-boss public number, allocated in the same transaction as the replay.
+  // X trials can also have a C leaderboard alias. Allocate only for the canonical replay.
+  if(!db.prepare("SELECT 1 FROM sqlite_master WHERE name='replay_number'").get())transaction(db,()=>{
+    db.exec(`CREATE TABLE IF NOT EXISTS replay_number(num INTEGER PRIMARY KEY,uid TEXT NOT NULL UNIQUE);
+      INSERT OR IGNORE INTO replay_number SELECT num,id FROM plan WHERE num>0 ORDER BY num;
+      INSERT OR IGNORE INTO replay_number(uid)
+        SELECT json_extract(record,'$.id') FROM trials_t13 t JOIN run_t13 b USING(batch) ORDER BY b.rowid,t.round;
+      INSERT OR IGNORE INTO replay_number(uid)
+        SELECT p.id FROM plan p JOIN replay_results r ON r.id=p.id WHERE p.num=0 ORDER BY p.rowid;
+      CREATE TRIGGER IF NOT EXISTS number_plan AFTER INSERT ON plan
+        WHEN json_extract(new.meta,'$.batch') IS NULL BEGIN
+          INSERT INTO replay_number(num,uid) VALUES(NULLIF(new.num,0),new.id);
+        END;
+      CREATE TRIGGER IF NOT EXISTS number_trial AFTER INSERT ON trials_t13 BEGIN
+          INSERT INTO replay_number(uid) VALUES(json_extract(new.record,'$.id'));
+        END;`);
+  });
 }
 function indexDeck(db,dir){
   const {records,parameters}=parse(path.join(dir,'representatives.json'));
@@ -120,13 +137,17 @@ function open(id,verify=false){
 }
 function get(db,id){
   const r=db.prepare('SELECT * FROM plan WHERE id=?').get(id);
+  if(!r&&/^F\d+$/.test(id)&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='replay_number'").get()){
+    const alias=db.prepare('SELECT uid FROM replay_number WHERE num=?').get(Number(id.slice(1)));
+    if(alias&&alias.uid!==id)return get(db,alias.uid);
+  }
   if(!r&&/^X[a-f0-9]{8}-\d+$/.test(id)&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='trials_t13'").get()){
     const [prefix,n]=id.slice(1).split('-');
     const matches=db.prepare("SELECT record FROM trials_t13 WHERE batch LIKE ? AND round=?").all(prefix+'-%',+n);
     check(matches.length===1,'查無此測試軸或編號不唯一 '+id);
     const row=JSON.parse(matches[0].record);
     check(row.id===id,'批次編號不符');
-    return {...row,meta:{damage:row.damage}};
+    return {...row,meta:{damage:row.damage,seed:row.seed}};
   }
   check(r,'本期無此方案 '+id);
   return {...r,meta:JSON.parse(r.meta),data:JSON.parse(r.data)};

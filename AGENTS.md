@@ -6,6 +6,8 @@
 
 ## 用最少指令驗證推想
 
+對玩家回報當期 F 流水號和簡介，內部 UID 用 `node tools/history.cjs number --id UID` 轉換。F 號可用於 turn、verify、export 和種子查詢。
+
 以下 ID 僅示範 water-001，實際換成本期查到的 ID。A、B 須同目標、ET 數、致命模式及當期規則。已有策略就直接 mix。
 
 ```powershell

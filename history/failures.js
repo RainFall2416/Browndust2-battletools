@@ -421,7 +421,7 @@
       const a = document.createElement('a'),
         p = cases[selected].p;
       a.href = URL.createObjectURL(
-        new Blob([JSON.stringify(T.recorded(p), null, 2)], { type: 'application/json' })
+        new Blob([JSON.stringify({...T.recorded(p),name:(caseId(selected)+' · '+p.name).slice(0,40)}, null, 2)], { type: 'application/json' })
       );
       a.download = '潮汐-' + caseId(selected) + '-' + p.name + '.json';
       a.click();

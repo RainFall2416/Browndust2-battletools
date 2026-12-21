@@ -117,7 +117,17 @@ test('combine two strategies, keep unique replays and refresh both HTML pages',(
   const failures=fs.readFileSync(path.join(tmp,'Tide-Failures.html'),'utf8');
   const data=JSON.parse(failures.match(/id="data" type="application\/json">([\s\S]+?)<\/script>/)[1]);
   assert.equal(data.length,initial+1+result.verified);
-  assert.equal(data.filter(c=>c.id===id).length,1);
+  const short='F'+(initial+1);
+  assert.equal(data[initial].id,short);
+  assert.equal(run('number --id '+id,'history').id,short);
+  assert.match(data[initial].title,/站位/);
+  assert.match(data[initial].note,/F680.*F1002/);
+  assert.deepEqual(run('turn --id '+short+' --turn 1'),run('turn --id '+id+' --turn 1'));
+  assert(run('verify --id '+short,'history').ok);
+  assert.deepEqual(data.map(c=>c.id),data.map((_,i)=>'F'+(i+1)));
+  for(const file of [failures,fs.readFileSync(path.join(tmp,'Tide-History.html'),'utf8')]){
+    assert(!/(?:[MC][0-9a-f]{20}|X[0-9a-f]{8}-\d+)/.test(file));
+  }
   assert(run('check','history')['Tide-History.html']>0);
 });
 test('new catalogue adds characters and items, new season replays independently and switches back',()=>{

@@ -12,7 +12,7 @@
     button.textContent = '本期成績 · ' + highlights.length;
     $('header .tools').prepend(button);
     const digits = n => n.toLocaleString('zh-TW');
-    const title = c => [c.id, 'T'+c.target, c.won?'達標':c.record?'本期新高 · 未達標':'種子提升 · 未達標',digits(c.total)].join('　');
+    const title = c => [c.id.replace(/^F(\d)$/,'F0$1'), 'T'+c.target, c.title, c.won?'達標':c.record?'本期新高 · 未達標':'種子提升 · 未達標',digits(c.total)].join('　');
     for (const [i,c] of highlights.entries()) pick.add(new Option(title(c),i));
     function show() {
       const c = highlights[pick.selectedIndex], p = Tide.clean(c.p), v = Tide.simulate(p);
@@ -50,7 +50,7 @@
       draw(v.turns.length-1);
       $('#saveLive').onclick=()=>{
         const link=document.createElement('a');
-        link.href=URL.createObjectURL(new Blob([JSON.stringify(Tide.recorded(p))],{type:'application/json'}));
+        link.href=URL.createObjectURL(new Blob([JSON.stringify({...Tide.recorded(p),name:(c.id+' · '+p.name).slice(0,40)})],{type:'application/json'}));
         link.download='潮汐-'+c.id+'.json';
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),10000);

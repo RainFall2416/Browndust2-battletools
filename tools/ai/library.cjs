@@ -14,7 +14,7 @@ function expand(c,m){
     const e=require('./fixed.cjs').adapter(m);
     const p=e.validateNew(e.decode(c.data));
     const {id,target,total,needed,kill,rule,meta}=c;
-    p.name=('T'+target+' · '+id).slice(0,40);
+    p.name=('T'+target+' · '+(meta.title||'固定劇本')).slice(0,40);
     return {id,p,rule,target,total,needed,kill,title:meta.title||p.name,
       note:meta.note||'固定劇本重播',damage:meta.damage};
   }
@@ -31,18 +31,60 @@ function expand(c,m){
   return {p,title,note,target,total,needed,kill,damage,...(rule==='legacy'?{}:{rule}),
     ...(c.data.profile?{profile:c.data.profile}:{}),...(!c.num?{id}:{})};
 }
+// UI labels describe the actual difference, including changes inherited from another plan.
+function forReader(db,c,lookup){
+  const id=lookup(c.id);
+  check(id,'排軸缺少流水號');
+  const short=ref=>lookup(ref)||(/^F\d+$/.test(ref)?ref:'來源軸');
+  const clean=s=>s?.replace(/(?:[MC][a-f0-9]{20}|X[a-f0-9]{8}-\d+)/gi,short);
+  const meta={...c.meta,title:clean(c.meta.title),note:clean(c.meta.note)};
+  const parents=meta.parents??[meta.parent??meta.seed].filter(Boolean);
+  if(!c.num&&parents.length){
+    const a=get(db,parents[0]), turns=[], types=new Set(), captions=[];
+    const team=c.data.units.flatMap(([name],i)=>name!==a.data.units[i]?.[0]?[name]:[]);
+    if(team.length)types.add('換人');
+    for(const [j,[hero,pos,order,acts]] of c.data.turns.entries()){
+      const [h,p,o,v]=a.data.turns[j], edits=[];
+      if(hero!==h)edits.push('英雄');
+      if(pos.some((x,i)=>x!==p[i]))edits.push('站位');
+      if(order.some((x,i)=>x!==o[i]))edits.push('出手順序');
+      if(acts.some((x,i)=>(x>>2)!==(v[i]>>2)))edits.push('技能');
+      if(acts.some((x,i)=>(x&3)!==(v[i]&3)))edits.push('爆發');
+      if(!edits.length)continue;
+      turns.push(2*j+1);
+      edits.forEach(x=>types.add(x));
+      captions.push('T'+(2*j+1)+' 調整'+edits.join('、'));
+    }
+    const when=turns.length>3?'多輪':turns.map(t=>'T'+t).join('、');
+    const what=types.size>3?'綜合調整':types.size?[...types].join('、')+'調整':'配裝調整';
+    const teamLabel=c.rule==='fixed'?'固定隊伍':c.data.units.length===9?'雙 ET':'單 ET';
+    const delta=c.total-a.total;
+    meta.title=teamLabel+' · '+[when,what].filter(Boolean).join(' ');
+    meta.note='以 '+short(a.id)+' 為基礎'+(parents[1]?'，搭配 '+short(parents[1]):'')+'。'+
+      (team.length?'換入'+team.join('、')+'。':'')+(captions.length?captions.join('，')+'。':'')+
+      (delta?'結算傷害'+(delta>0?'增加':'減少')+' '+Math.abs(delta).toLocaleString('zh-TW')+'。':'結算傷害不變。');
+  }
+  meta.title??='本期排軸';
+  meta.note??='通過完整重播。';
+  return {...c,id,meta};
+}
 function snapshot({db,m}){
   const failures=[], highlights=[];
+  const rows=db.prepare('SELECT r.*,s.num AS serial FROM replay_results r JOIN replay_number s ON s.uid=r.id ORDER BY s.num').all();
+  check(rows.length===db.prepare('SELECT count(*) n FROM replay_results').get().n,'流水號對照不完整');
+  const numbers=new Map(rows.map(r=>[r.id,'F'+r.serial]));
+  const byInput=new Map(rows.map(r=>[r.exact,numbers.get(r.id)]));
   // A challenge improvement has an X replay and a C leaderboard alias. Show it once.
   const previous=new Map([[15,m.benchmark.total]]);
   const scores=new Map();
-  for(const r of db.prepare("SELECT exact,num,target,total,json_extract(meta,'$.improved') AS improved FROM plan WHERE rule=? ORDER BY rowid").iterate(m.rule)){
+  for(const r of db.prepare("SELECT id,exact,num,target,total,json_extract(meta,'$.improved') AS improved FROM plan WHERE rule=? ORDER BY rowid").iterate(m.rule)){
+    if(!numbers.has(r.id))numbers.set(r.id,byInput.get(r.exact));
     const best=previous.get(r.target)??0;
     if(!r.num&&r.improved!==0)scores.set(r.exact,{record:r.total>best,previous:best});
     previous.set(r.target,Math.max(r.total,best));
   }
-  for(const r of db.prepare('SELECT * FROM replay_results ORDER BY num=0,num,id').iterate()){
-    const c=get(db,r.id), entry={...expand(c,m),id:c.id};
+  for(const r of rows){
+    const c=forReader(db,get(db,r.id),ref=>numbers.get(ref)), entry={...expand(c,m),id:c.id};
     if(!r.won)failures.push(entry);
     if(r.won||scores.has(r.exact))highlights.push({...entry,won:!!r.won,...scores.get(r.exact)});
   }
@@ -81,4 +123,4 @@ function register(rows){
     return count;
   }));
 }
-module.exports={readDeck,records,benchmark,snapshot,seeds,lineups,register};
+module.exports={readDeck,records,benchmark,snapshot,seeds,lineups,register,forReader};
