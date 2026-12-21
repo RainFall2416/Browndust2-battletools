@@ -4,7 +4,7 @@ const {check,json}=require('./catalog.cjs');
 const {exact,inputKey,goal}=require('./store.cjs');
 function simulate(e,p){
   const v=e.T.simulate(p);
-  check(v.native16&&!v.errors&&v.turns.length===p.rounds.length&&!v.turns.some(t=>t.blocked),'未通過原生引擎');
+  check((e.fixed||v.native16)&&!v.errors&&v.turns.length===p.rounds.length&&!v.turns.some(t=>t.blocked),'未通過模擬引擎');
   return {v,total:v.total-v.turns.at(-1).secondTick};
 }
 function replay(e,p,v){

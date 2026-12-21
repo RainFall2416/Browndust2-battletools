@@ -1,11 +1,17 @@
 ---
 name: tide-add-boss
-description: 在 Browndust2-battletools 的潮汐排軸器建立當季首領、導入復刻水王資料、核對版本與移植種子，並視任務切換賽季。用於新增首領、換季或更新本期首領設定。日常搜尋與查榜使用專案 AGENTS.md。
+description: 在 Browndust2-battletools 的潮汐排軸器從零調查新首領、比對技能假說與實測、建立可重播模型，或移植復刻水王資料及切換賽季。用於新增首領、分析新王機制、換季或更新首領設定。日常搜尋與查榜使用專案 AGENTS.md。
 ---
 
 # 新增當季首領
 
-在含有 `tools/tide.cjs` 的專案根目錄使用 Node.js 24 執行。先用小查詢確認目前期別，毋須讀取整份歷史。
+在含有 `tools/tide.cjs` 的專案根目錄使用 Node.js 24 執行。先分辨這次的任務。
+
+- **全新首領、無資料或技能未確認**，只走[從零建檔流程](references/first-encounter.md)。可只用 ID 開始。先測機制與對照軸，禁止複製上期技能、模板、門檻或把模擬輸出當成實測。
+- **已確認同機制的水王復刻**，才使用下面的 season-new 和舊種子。不同機制要另建模型。
+- **建檔完成**，切回專案 AGENTS.md。日常搜尋無需載入本技能、截圖、測試筆記或完整歷史。
+
+## 已確認為同機制的水王復刻
 
 ```powershell
 node tools/tide.cjs status

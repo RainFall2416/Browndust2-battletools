@@ -34,6 +34,24 @@ function claim(db,id,seed,params,budget){
 function mutate(turns,p,mode,random) {
   const j=random(turns.length);
   const [hero,pos,order,acts]=turns[j];
+  if(!p.route16){
+    const i=random(order.length);
+    if(mode==='position'){
+      const cell=(pos[i]+1+random(24))%25,b=pos.indexOf(cell);
+      if(b>=0)pos[b]=pos[i];
+      pos[i]=cell;
+    }else if(mode==='order'&&order.length>1){
+      const to=(i+1+random(order.length-1))%order.length;
+      order.splice(to,0,order.splice(i,1)[0]);
+    }else if(mode==='skill'){
+      const n=p.units[i].skills.length;
+      if(n)acts[i]=4*(((acts[i]>>2)+1+random(n))%(n+1));
+    }else if(mode==='burst'){
+      const cap=p.units[i].skills[(acts[i]>>2)-1]?.max;
+      if(cap)acts[i]=(acts[i]&~3)+((acts[i]%4+1+random(cap))%(cap+1));
+    }
+    return;
+  }
   const a=random(8);
   if(mode==='order'){
     const seq=order.filter(i=>i!==8);
@@ -63,6 +81,7 @@ function mutate(turns,p,mode,random) {
   }
 }
 function rows(k,turns){
+  if(k.fromTurns)return k.fromTurns(turns);
   return turns.map(([g,p,o,a])=>({g,p,o:o.filter(i=>i!==8),
     a:a.map((v,i)=>i===8?v>>2:4*k.m.types[i][v>>2]+(v&3))}));
 }
@@ -109,14 +128,14 @@ function run(ctx,e,options){
       for(const {turns,arm,key} of todo){
         const x=rows(k,turns), z=k.evaluate(x);
         s.arms[arm][0]++;
-        if(!z||z.invalid||z.debt||z.death||z.openingGauge<1000||(z.kill&&z.kill!==seed.target))continue;
+        if(!z||z.invalid||z.debt||z.death||(!e.fixed&&z.openingGauge<1000)||(z.kill&&z.kill!==seed.target))continue;
         s.screened++;
         const score=seed.target===13?z.d13:z.total;
         if(score>=s.best*0.98)s.arms[arm][1]++;
         if(score<=s.best)continue;
         const q=e.validateNew(k.restore(x));
         const v=e.T.simulate(q);
-        if(!v.native16||v.errors||v.turns.length!==turns.length||
+        if((!e.fixed&&!v.native16)||v.errors||v.turns.length!==turns.length||
           v.turns.some(t=>t.blocked||t.start<t.spent||t.start>30||t.end>30||t.end<0||
             t.arrival?.hp===0||t.rows.some(r=>!r.hp||r.hpAfterHit===0)))continue;
         const total=v.total-v.turns.at(-1).secondTick;

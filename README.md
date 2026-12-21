@@ -31,6 +31,16 @@ node tools/history.cjs audit --id 批次ID
 
 ## 圖鑑更新及換季
 
+### 首次遇到的首領
+
+不需要上一期資料、舊軸或 T15 成績。先使用 `node tools/tide.cjs boss-init --id 新ID` 建立空白首領庫。使用 `boss-log` 匯入觀測與對照組，`boss-gaps` 查待測項目，`boss-probe` 逐輪比較模型與實測，`boss-lock` 鎖定後再驗證與切換。完整指令與資料格式見[從零建檔](skills/tide-add-boss/references/first-encounter.md)。
+
+建檔時可投入較多推理來選擇實驗、推導機制與核對例外。證據表保留在同一個首領庫，日常搜尋只讀已定版的設定與排軸。啟用後使用 `status` 的 next，再用 `compare`、`mix`、`solve` 或 T13 的 `challenge`。AI 只在需要判斷下一批策略時取得摘要。
+
+`fixed-v1` 使用自由排軸的通用模擬，限單一中性非弱點、固定時序與已驗證的同隊配置。支援站位、出手順序、技能、爆發、受擊、驅散門檻與 SP 變化。若需要血量轉階段、反擊、多部位等其他機制，可先建檔研究，必須擴充並驗證相符的引擎後才可正式排軸。觀測須來自可核對的遊戲資料，程式不登入或操作遊戲。
+
+### 同機制水王復刻
+
 新增當季首領請參閱 [tide-add-boss 技能文件](skills/tide-add-boss/SKILL.md)，內含輸入欄位、棋盤座標、移植種子與驗證流程。
 
 圖鑑來源在 `data/catalog/<版本>.json`，各期共用 `private/tide/catalog.sqlite`。建立新版本時複製上一版來源到 private，依 characterId、costumeId、weaponId 修改或新增完整項目。每套服裝需有 0 至 5 級各兩種潛能。圖鑑完成不代表專項技能已實作。

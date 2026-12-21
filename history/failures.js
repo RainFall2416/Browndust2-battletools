@@ -18,7 +18,12 @@
     for(const id of ['summary','round','gear'])$(id).hidden=true;
     return;
   }
-  const tier = cases.map(c=>c.rule==='carry71' ? T.battle.carryTier(c.p) : c.p.units[0].ref===24 ? 'past24' : 'past23'), labels=T.battle.tierNames;
+  const fixed=cases[0].rule==='fixed';
+  if(fixed){
+    for(const id of ['windPairs','lineupPairs','gearPairs'])$(id).closest('details').hidden=true;
+    $('ref').hidden=$('et').hidden=true;
+  }
+  const tier = cases.map(c=>fixed?'fixed':c.rule==='carry71' ? T.battle.carryTier(c.p) : c.p.units[0].ref===24 ? 'past24' : 'past23'), labels={...T.battle.tierNames,fixed:'固定劇本'};
   const caption=i=>tier[i].startsWith('past')?'先前 · '+cases[i].p.name.split(' · ')[1]:labels[tier[i]];
   function best(target, ref) {
     return cases.reduce((winner, c, i) => {
@@ -28,7 +33,7 @@
   }
   $('picks').innerHTML = [13, 15]
     .flatMap((target) =>
-      ['standard','weapon','gloves','both','crossWG','crossGW','partial'].map((ref) => {
+      (fixed?['fixed']:['standard','weapon','gloves','both','crossWG','crossGW','partial']).map((ref) => {
         const i = best(target, ref);
         if (i < 0) return '';
         const c = cases[i];
@@ -96,7 +101,7 @@
     return Number(parts.includes('Weapon'))+2*Number(parts.includes('Gloves'));
   }
   cases.forEach(({p,target,note},i)=>{
-    if (!note?.startsWith('雙風固定排程對照。')) return;
+    if (fixed||!note?.startsWith('雙風固定排程對照。')) return;
     const group=gearGroups[target], n=upgraded(p.units[6]), d=upgraded(p.units[7]), key=n*4+d;
     if (!group.has(key)) group.set(key,{n,d});
     group.get(key)[p.allCrit?'full':'normal']=i;
@@ -217,8 +222,9 @@
     const c = cases[i],
       p = T.clean(c.p);
     v = T.simulate(p);
+    if(fixed&&v.kill===c.target&&v.total-v.turns.at(-1).secondTick<p.hp)v.kill=0;
     if (
-      !v.native16 ||
+      (!fixed&&!v.native16) ||
       v.errors ||
       v.kill !== c.kill ||
       v.total - v.turns.at(-1).secondTick !== c.total ||
@@ -256,7 +262,7 @@
       '</span>' +
       '</p>' + gearBrief + survival + '<strong id="check">逐輪重播一致</strong>　' +
       (deaths.join('、') || '全員存活') +
-      (c.target === 15
+      (!fixed&&c.target === 15
         ? '　T13 ' + (gap > 0 ? '距破防還差 ' : '超出破防門檻 ') + fmt(Math.abs(gap))
         : '') +
       '<h3>逐輪紀錄</h3>' +
@@ -286,7 +292,7 @@
       '<div class="case-heading"><h2>T' +
       t.t +
       '　' +
-      t.boss +
+      (t.boss||r.boss) +
       '</h2><strong>累計 ' +
       fmt(t.total - (j === v.turns.length - 1 ? t.secondTick : 0)) +
       '</strong></div>' +

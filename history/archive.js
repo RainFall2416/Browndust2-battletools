@@ -16,7 +16,8 @@
     for (const [i,c] of highlights.entries()) pick.add(new Option(title(c),i));
     function show() {
       const c = highlights[pick.selectedIndex], p = Tide.clean(c.p), v = Tide.simulate(p);
-      const ok = v.native16 && !v.errors && v.kill===c.kill && v.turns.length===c.damage.length &&
+      if(c.rule==='fixed'&&v.kill===c.target&&v.total-v.turns.at(-1).secondTick<p.hp)v.kill=0;
+      const ok = (c.rule==='fixed'||v.native16) && !v.errors && v.kill===c.kill && v.turns.length===c.damage.length &&
         v.turns.every((t,j)=>!t.blocked && t.roundDamage===c.damage[j]) && v.total-v.turns.at(-1).secondTick===c.total;
       $('#saveLive').disabled = !ok;
       $('#score').textContent = ok ? c.note+' 逐輪重播一致。'+(c.won?'已達標。':'距目標尚差 '+digits(c.needed-c.total)) : '重播不一致，請重新驗證資料。';

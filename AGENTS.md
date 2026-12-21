@@ -1,5 +1,7 @@
 # 潮汐 AI 排軸入口
 
+**全新或技能未知的首領**先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `node tools/tide.cjs boss-init --id 新ID` 開始。只在建檔階段讀實測與假說。啟用後回到以下短指令，依 status 的 next 查種子。fixed-v1 使用已驗證隊伍，不套用水王參數或 team 換人。
+
 在專案根目錄用 Node.js 24。先跑 `node tools/tide.cjs status`，接著用回傳的 best 指令取種子。模型負責提出策略和決定預算。所有組裝、去重、驗證、入庫與離線頁更新交給 CLI。只模擬配裝，不操作遊戲。不要掃描 JSON、HTML、整庫或逐條呼叫。
 
 ## 用最少指令驗證推想

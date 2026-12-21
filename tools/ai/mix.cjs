@@ -27,7 +27,7 @@ function strategies(a,b){
     result.push('1-'+a.target+':'+field);
     for(let t=1;t<=a.target;t+=2)result.push(t+':'+field);
   }
-  for(const i of [1,2,3,4,5,7,8])result.push('team:'+i);
+  if(a.rule!=='fixed')for(const i of [1,2,3,4,5,7,8])result.push('team:'+i);
   return result;
 }
 function compose(a,b,spec){
@@ -36,6 +36,7 @@ function compose(a,b,spec){
   const parts=spec.split(',');
   // Roster transfers include the selected slot's bond, equipment, upgrades and all actions.
   for(const part of parts.filter(s=>s.startsWith('team:'))){
+    check(a.rule!=='fixed','固定劇本使用已驗證的隊員');
     const slots=part.slice(5).split('+').map(Number);
     check(slots.every(i=>[1,2,3,4,5,7,8].includes(i)),'team 用 1 起算，ET 須隨召喚者');
     const chosen=new Set(slots.map(i=>i-1));
@@ -77,9 +78,9 @@ function evaluate(e,p,target){
   if(!z||z.invalid)return '技能、冷卻或召喚時機';
   if(z.debt)return 'SP 不足';
   if(z.death)return '隊員陣亡';
-  if(z.openingGauge<1000)return '英雄充能不足';
+  if(!e.fixed&&z.openingGauge<1000)return '英雄充能不足';
   const v=e.T.simulate(p);
-  if(!v.native16||v.errors||v.turns.length!==p.rounds.length)return '未通過完整模擬';
+  if((!e.fixed&&!v.native16)||v.errors||v.turns.length!==p.rounds.length)return '未通過完整模擬';
   if(v.kill&&v.kill!==target)return '擊殺回合不同';
   for(const t of v.turns){
     if(t.blocked||t.start<t.spent||t.start>30||t.end>30||t.end<0)return 'T'+t.t+' 行動或 SP 不符';
@@ -124,7 +125,7 @@ function mix(ctx,{seeds,take}){
       }
       const id='M'+key.slice(0,20),needed=goal(m,target);
       const gain=scored.total-Math.max(a.total,b.total);
-      insert(db,{id,data,target,needed,rule:m.rule,tier:e.T.battle.carryTier(p),...scored,
+      insert(db,{id,data,target,needed,rule:m.rule,tier:e.fixed?'fixed':e.T.battle.carryTier(p),...scored,
         parents:seeds,take:spec,improved:gain>0,note:seeds.join(' + ')+'　採用 B 的 '+spec});
       results.push({id,take:spec,total:scored.total,gain,gap:needed-scored.total,won:scored.kill===target&&scored.total>=needed});
     });

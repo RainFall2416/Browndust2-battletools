@@ -80,6 +80,9 @@ function buildFailures({m,failures}) {
   const prefix=m.benchmark.ref==='R16'?'第 16 套的 ':'本期基準 ';
   const stats=path.join(dataRoot,'seasons/current/stats.html');
   return html.replace('<!--STATS-->',()=>fs.existsSync(stats)?read(stats).trim():'')
+    .replace(/<p>這裡收錄完整執行.*?<\/p>/,s=>m.engine==='fixed-v1'?
+      '<p>固定劇本 · T'+m.target+' 我方回合結束前擊殺'+(m.benchmark.ref==='kill'?'':'並超過 '+m.benchmark.total+' 傷害')+'。末輪不計敵方回合末傷害。</p>':s)
+    .replace(/<p>技能以 \+5 模擬.*?<\/p>/,s=>m.engine==='fixed-v1'?'':s)
     .replace('__BOSS__',()=>label(m))
     .replace('__BASELINE__',()=>prefix+(m.benchmark.total-m.event.boss.hp).toLocaleString('zh-TW'))
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->')

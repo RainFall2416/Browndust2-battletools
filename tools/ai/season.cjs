@@ -5,6 +5,7 @@ const {dataRoot,active,home,archived,draft,local,check,safe,parse,source,json,ca
 const {get,lock,engine,goal,open}=require('./store.cjs');
 const {simulate,replay}=require('./replay.cjs');
 function create(ctx,{id,version,boss,benchmark,seeds}){
+  check(ctx.m.engine==='water-v1','復刻移植只支援 water-v1，新首領請用 boss-init');
   safe(id);
   check(id!==parse(path.join(active,'season.json')).id&&![draft(id),archived(id),home('current',id)].some(f=>fs.existsSync(f)),'期別已存在');
   const m=structuredClone(ctx.m);
@@ -44,7 +45,10 @@ function create(ctx,{id,version,boss,benchmark,seeds}){
     return json({id:'F'+(i+1),rule:m.rule,tier:e.T.battle.carryTier(p),title:'移植種子 '+ctx.m.id+'/'+ref,
       target:old.target,total,needed:goal(m,old.target),kill:v.kill,damage:v.turns.map(t=>t.roundDamage),data});
   });
-  const dir=local(id);
+  return saveDraft(m,pinned,rows,units);
+}
+function saveDraft(m,pinned,rows,units,research=false){
+  const {id}=m,dir=local(id);
   fs.mkdirSync(path.dirname(draft(id)),{recursive:true});
   const staging=fs.mkdtempSync(path.join(path.dirname(draft(id)),'.draft-'));
   const save=(name,data)=>fs.writeFileSync(path.join(staging,name),data+'\n',{flag:'wx'});
@@ -53,9 +57,9 @@ function create(ctx,{id,version,boss,benchmark,seeds}){
   save('loadouts.json',json(units));
   save('plans.jsonl',rows.join('\n'));
   save('lock.json',JSON.stringify(lock(staging,pinned.catalog),null,2));
-  fs.mkdirSync(draft(id));
+  if(!research)fs.mkdirSync(draft(id));
   fs.renameSync(staging,dir);
-  open(id,true).db.close();
+  if(!research)open(id,true).db.close();
   return {season:id,catalog:m.catalog,seeds:rows.length,active:false};
 }
 // Materialise the browser snapshot from the selected version, independently of SQLite.
@@ -75,10 +79,10 @@ function activate(id){
   const next=open(safe(id),true);
   let prev,tmp;
   try{
-    prev=open(undefined,true);
-    const dest=archived(prev.m.id), current=home('current',id);
-    check(next.dir!==active&&!fs.existsSync(dest)&&!fs.existsSync(current),'期別相同或本機目錄已存在');
-    for(const ctx of [next,prev]){
+    if(fs.existsSync(active))prev=open(undefined,true);
+    const dest=prev&&archived(prev.m.id), current=home('current',id);
+    check(next.dir!==active&&(!dest||!fs.existsSync(dest))&&!fs.existsSync(current),'期別相同或本機目錄已存在');
+    for(const ctx of [next,prev].filter(Boolean)){
       check(!ctx.db.prepare('SELECT 1 FROM job WHERE owner IS NOT NULL AND expires>=unixepoch()').get(),'仍有運算中工作');
       for(const dir of [ctx.folder,ctx.dir])check(fs.realpathSync(dir)===dir&&!fs.lstatSync(dir).isSymbolicLink(),'請使用專案內的實體期別目錄');
       if(!ctx.frozen){
@@ -88,20 +92,24 @@ function activate(id){
     }
     const output=path.join(dataRoot,'src/bookdata.js');
     fs.mkdirSync(path.dirname(output),{recursive:true});
-    fs.mkdirSync(path.dirname(dest),{recursive:true});
+    fs.mkdirSync(path.dirname(current),{recursive:true});
+    fs.mkdirSync(path.dirname(active),{recursive:true});
+    if(dest)fs.mkdirSync(path.dirname(dest),{recursive:true});
     tmp=output+'.'+process.pid+'.tmp';
     fs.writeFileSync(tmp,offline(next.m),{flag:'wx'});
     // Close all SQLite handles before moving the entire boss directory on Windows.
     next.db.close();
-    prev.db.close();
+    prev?.db.close();
     const undo=[];
     function move(a,b){
       fs.renameSync(a,b);
       undo.unshift(()=>fs.renameSync(b,a));
     }
     try{
-      move(prev.folder,dest);
-      move(active,path.join(dest,'inputs'));
+      if(prev){
+        move(prev.folder,dest);
+        move(active,path.join(dest,'inputs'));
+      }
       move(next.dir,active);
       move(next.folder,current);
       fs.renameSync(tmp,output);
@@ -109,11 +117,11 @@ function activate(id){
       for(const rollback of undo)rollback();
       throw err;
     }
-    return {active:id,archived:prev.m.id,rebuild:'npm run build'};
+    return {active:id,archived:prev?.m.id,rebuild:'npm run build'};
   }finally{
     if(next.db.isOpen)next.db.close();
     if(prev?.db.isOpen)prev.db.close();
     if(tmp&&fs.existsSync(tmp))fs.unlinkSync(tmp);
   }
 }
-module.exports={create,activate,offline};
+module.exports={create,activate,offline,saveDraft};

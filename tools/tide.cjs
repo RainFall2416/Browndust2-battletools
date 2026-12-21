@@ -4,6 +4,7 @@ const {parseArgs}=require('node:util');
 const {open,best,get}=require('./ai/store.cjs');
 const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
 const commands={
+  'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
   compare:'seeds',mix:'seeds take budget workers random',
   challenge:'target rounds budget random seeds',
   status:'since',best:'target tier et crit limit',solve:'target tier et crit limit seeds workers budget mode random',
@@ -14,7 +15,7 @@ function parse(argv){
   const [cmd='status',...args]=argv;
   check(Object.hasOwn(commands,cmd),'請使用 '+Object.keys(commands).join(' / '));
   const keys=commands[cmd].split(' ').filter(Boolean);
-  if(!['catalog-add','season-activate'].includes(cmd))keys.push('season');
+  if(!cmd.startsWith('boss-')&&!['catalog-add','season-activate'].includes(cmd))keys.push('season');
   const opts=Object.fromEntries(keys.map(key=>[key,{type:'string'}]));
   const {values,tokens}=parseArgs({args,options:opts,tokens:true});
   check(new Set(tokens.map(t=>t.name)).size===tokens.length,'參數不可重複');
@@ -38,6 +39,7 @@ function rebuild(file){
 }
 async function main(argv){
   const {cmd,o}=parse(argv);
+  if(cmd.startsWith('boss-'))return require('./ai/research.cjs').run(cmd,o);
   if(cmd==='catalog-add'){
     check(o.version&&o.file,'需要 --version 和 --file');
     const stats=publish(o.version,o.file);
@@ -54,6 +56,7 @@ async function main(argv){
   const ctx=open(o.season,write||cmd==='season-new'||cmd==='compare');
   const {db,m,scope}=ctx;
   const season=m.id;
+  const fixed=m.engine==='fixed-v1';
   const refresh=write&&ctx.dir===require('./ai/catalog.cjs').active;
   const count=()=>db.prepare('SELECT (SELECT count(*) FROM plan)+(SELECT count(*) FROM trials_t13) n').get().n;
   const before=refresh?count():0;
@@ -82,7 +85,8 @@ async function main(argv){
     if(cmd==='status'){
       const counts=db.prepare("SELECT count(*) plans,sum(rule=?) eligible,sum(num=0) discoveries FROM plan").get(m.rule);
       return delta({season,rev:scope.slice(0,16),catalog:m.catalog,boss:m.event.boss.name,rule:m.rule,...counts,
-        next:'node tools/tide.cjs best --target 13 --tier both --et 2 --crit 1'},o.since);
+        ...(fixed?{engine:m.engine,target:m.target}:{}),
+        next:'node tools/tide.cjs best'+(o.season?' --season '+season:'')+(fixed?'':' --target 13 --tier both --et 2 --crit 1')},o.since);
     }
     if(cmd==='progress'){
       const totals=db.prepare("SELECT count(*) jobs,count(CASE WHEN expires>=unixepoch() THEN 1 END) running,coalesce(sum(json_extract(checkpoint,'$.attempted')),0) attempted,coalesce(sum(json_extract(checkpoint,'$.evaluated')),0) computed FROM job").get();
@@ -112,7 +116,8 @@ async function main(argv){
         return {season,id:o.id,owner,name:value.costumeName,mapped:m.event.skillIds.includes(o.id),base:v};
       }finally{c.db.close()}
     }
-    const filters={target:o.target??13,tier:o.tier??(o.target===15?'weapon':'both'),et:o.et??2,crit:o.crit??1,limit:o.limit??3};
+    const filters={target:o.target??m.target??13,tier:o.tier??(fixed?'fixed':o.target===15?'weapon':'both'),
+      et:o.et??(fixed?0:2),crit:o.crit??(fixed?+m.event.template.allCrit:1),limit:o.limit??3};
     if(cmd==='best')return {season,rule:m.rule,...filters,top:best(db,m,filters)};
     if(o.seeds){
       check(!['tier','et','crit','limit'].some(k=>k in o),'指定 seeds 時請勿混用自動選種參數');

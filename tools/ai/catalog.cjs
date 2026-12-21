@@ -22,7 +22,7 @@ const home = (kind,id) => path.join(state,kind,safe(id));
 const archived = id => home('archive',id);
 const draft = id => home('drafts',id);
 const local = id => path.join(fs.existsSync(archived(id)) ? archived(id) : draft(id),'inputs');
-const seasonDir = id => !id || parse(path.join(active,'season.json')).id===id ? active : local(id);
+const seasonDir = id => !id || (fs.existsSync(path.join(active,'season.json'))&&parse(path.join(active,'season.json')).id===id) ? active : local(id);
 function database(file,readOnly=false) {
   const {DatabaseSync} = require('node:sqlite');
   if(readOnly)return new DatabaseSync(file,{readOnly:true,timeout:15000});

@@ -36,7 +36,7 @@ if (require.main === module) {
   function output(name,data){
     const file=path.join(dataRoot,name);
     if (process.argv.includes('--check')){
-      if(!fs.existsSync(file)||read(name)!==data)throw Error('Rebuild '+name+' with node tools/build.cjs');
+      if(!fs.existsSync(file)||fs.readFileSync(file,'utf8').replace(/\r\n?/g,'\n')!==data)throw Error('Rebuild '+name+' with node tools/build.cjs');
     }else fs.writeFileSync(file,data);
   }
   output('src/bookdata.js',require('./ai/season.cjs').offline(require(path.join(dataRoot,'seasons/current/season.json'))));

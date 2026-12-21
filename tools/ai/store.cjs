@@ -7,7 +7,9 @@ const engineFiles=['battle','book','names','planner','squad','sixteen','teams','
   .concat('src/runtime.cjs','tools/raid-search.cjs','tools/raid-review.cjs','history/data.js','history/core.js',
     ...fs.readdirSync(path.join(root,'history/models')).sort().map(n=>'history/models/'+n));
 function lock(dir,catalogHash){
-  return {catalog:catalogHash,engine:hash(engineFiles.map(name=>read(path.join(root,name)))),
+  const engine=parse(path.join(dir,'season.json')).engine;
+  const modules=engine==='fixed-v1'?[...engineFiles,'tools/ai/fixed.cjs']:engineFiles;
+  return {catalog:catalogHash,engine:hash(modules.map(name=>read(path.join(root,name)))),
     inputs:Object.fromEntries(files.map(file=>[file,hash(read(path.join(dir,file)))]))};
 }
 function idSort(id){return id[0]==='F'?Number(id.slice(1)):0}
@@ -23,7 +25,7 @@ function insert(db,entry){
   const {id,rule,tier,target,total,needed,kill,data,...meta}=entry;
   const key=exact(inputKey(data),data.turns);
   db.prepare('INSERT INTO plan VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .run(id,idSort(id),rule,target,tier,data.units.length-7,+(data.allCrit!==false),total,needed,kill,key,route(data),json(meta),json(data));
+    .run(id,idSort(id),rule,target,tier,rule==='fixed'?0:data.units.length-7,+(data.allCrit!==false),total,needed,kill,key,route(data),json(meta),json(data));
   return key;
 }
 function createSchema(db) {
@@ -78,11 +80,14 @@ function indexHistory(db,dir,scope,manifest){
 }
 function goal(m,target){
   check(target===13||target===15,'目標只支援 13 或 15');
+  if(m.engine==='fixed-v1')check(m.target===target,'本期尚未驗證這個目標');
   return target===13?m.event.boss.hp:m.benchmark.total+1;
 }
 function open(id,verify=false){
-  const dir=seasonDir(id), m=parse(path.join(dir,'season.json'));
-  check(m.engine==='water-v1'&&m.rule==='carry71'&&(!id||id===m.id),'不支援的期別、引擎或規則');
+  const dir=seasonDir(id);
+  check(fs.existsSync(path.join(dir,'season.json')),'無已驗證的首領設定，建檔中請用 boss-gaps --id '+id);
+  const m=parse(path.join(dir,'season.json'));
+  check(((m.engine==='water-v1'&&m.rule==='carry71')||(m.engine==='fixed-v1'&&m.rule==='fixed'))&&(!id||id===m.id),'不支援的期別、引擎或規則');
   const pinned=parse(path.join(dir,'lock.json'));
   const scope=hash(pinned);
   const folder=dir===active?home('current',m.id):path.dirname(dir);
@@ -127,8 +132,9 @@ function get(db,id){
   return {...r,meta:JSON.parse(r.meta),data:JSON.parse(r.data)};
 }
 function best(db,m,{target,tier,et,crit,limit=3}){
-  check([13,15].includes(target)&&[1,2].includes(et)&&[0,1].includes(crit)&&Number.isInteger(limit)&&limit>0&&limit<=16,'請確認 target/et/crit/limit');
-  check(['standard','weapon','gloves','both','crossWG','crossGW','partial'].includes(tier),'配裝類型不明');
+  const fixed=m.engine==='fixed-v1';
+  check([13,15].includes(target)&&(fixed?et===0&&target===m.target:[1,2].includes(et))&&[0,1].includes(crit)&&Number.isInteger(limit)&&limit>0&&limit<=16,'請確認 target/et/crit/limit');
+  check(fixed?tier==='fixed':['standard','weapon','gloves','both','crossWG','crossGW','partial'].includes(tier),'配裝類型不明');
   const q=db.prepare('SELECT id,total,needed-total gap,kill,route FROM plan WHERE rule=? AND target=? AND tier=? AND et=? AND crit=? ORDER BY total DESC,num,id');
   const seen=new Set(), result=[];
   for(const {route,...r} of q.iterate(m.rule,target,tier,et,crit)){
@@ -143,6 +149,7 @@ function engine({m,pinned}){
     check(cat.digest===pinned.catalog,'圖鑑鎖定版本不符');
     require('../../src/runtime.cjs').use(cat.load(m.event));
   }finally{cat.db.close()}
+  if(m.engine==='fixed-v1')return require('./fixed.cjs').adapter(m);
   return {...require('../raid-search.cjs'),...require('../raid-review.cjs')};
 }
 module.exports={open,engine,best,get,insert,goal,lock,inputKey,exact,route,deck};

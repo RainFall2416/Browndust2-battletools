@@ -13,5 +13,5 @@ if(id==='water-001'){
   console.log('驗證當期 '+id+' 與通用引擎。water-001 專用測試隨該期執行。');
   node('tools/tide.cjs','status');
   node('tools/history.cjs','verify');
-  node('--test','test/core.test.cjs');
+  node('--test','test/core.test.cjs','test/research.test.cjs');
 }

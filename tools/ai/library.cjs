@@ -9,7 +9,15 @@ function read(fn){
 const readDeck=()=>read(({db})=>deck(db));
 const records=()=>readDeck().records;
 const benchmark=()=>read(({m})=>m.benchmark.total);
-function expand(c){
+function expand(c,m){
+  if(c.rule==='fixed'){
+    const e=require('./fixed.cjs').adapter(m);
+    const p=e.validateNew(e.decode(c.data));
+    const {id,target,total,needed,kill,rule,meta}=c;
+    p.name=('T'+target+' · '+id).slice(0,40);
+    return {id,p,rule,target,total,needed,kill,title:meta.title||p.name,
+      note:meta.note||'固定劇本重播',damage:meta.damage};
+  }
   const {T}=require('../raid-search.cjs');
   const p=T.clean(require('../raid-review.cjs').decode(c.data));
   const {id,target,total,needed,kill,rule,meta}=c;
@@ -34,7 +42,7 @@ function snapshot({db,m}){
     previous.set(r.target,Math.max(r.total,best));
   }
   for(const r of db.prepare('SELECT * FROM replay_results ORDER BY num=0,num,id').iterate()){
-    const c=get(db,r.id), entry={...expand(c),id:c.id};
+    const c=get(db,r.id), entry={...expand(c,m),id:c.id};
     if(!r.won)failures.push(entry);
     if(r.won||scores.has(r.exact))highlights.push({...entry,won:!!r.won,...scores.get(r.exact)});
   }
@@ -43,7 +51,7 @@ function snapshot({db,m}){
 // Fixed F numbers are used by legacy search programs and the original regression fixtures.
 let fixed;
 function seeds(){
-  return fixed??=read(({db})=>db.prepare('SELECT id FROM plan WHERE num>0 ORDER BY num').all().map(({id})=>expand(get(db,id))));
+  return fixed??=read(({db,m})=>db.prepare('SELECT id FROM plan WHERE num>0 ORDER BY num').all().map(({id})=>expand(get(db,id),m)));
 }
 function lineups(){
   return read(({db})=>db.prepare('SELECT id FROM plan WHERE num>=39 ORDER BY num').all().map(({id})=>{

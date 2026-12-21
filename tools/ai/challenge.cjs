@@ -44,7 +44,8 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
   check(Number.isInteger(budget)&&budget>0&&budget<=10000,'--budget 每輪 1～10000 次提案');
   const {db,m}=ctx;
   setup(db);
-  seeds??=best(db,m,{target:13,tier:'both',et:2,crit:1,limit:8}).map(r=>r.id);
+  const fixed=m.engine==='fixed-v1';
+  seeds??=best(db,m,{target:13,tier:fixed?'fixed':'both',et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
   check(seeds.length>0&&new Set(seeds).size===seeds.length&&seeds.length<=16,'需 1～16 個不同種子');
   const e=engine(ctx), {history,layouts}=known(ctx,e);
   const pool=seeds.map(id=>{
@@ -93,7 +94,7 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
       for(const x of work){
         const z=k.evaluate(rows(k,x.turns));
         computed++;
-        if(!z||z.invalid||z.death||z.debt||z.openingGauge<1000||z.kill&&z.kill!==13)continue;
+        if(!z||z.invalid||z.death||z.debt||(!e.fixed&&z.openingGauge<1000)||z.kill&&z.kill!==13)continue;
         screened++;
         list.push({...x,score:z.d13});
       }
@@ -102,7 +103,7 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
     let picked;
     for(const x of list){
       const q=e.validateNew(k.restore(rows(k,x.turns))),v=e.T.simulate(q);
-      if(!v.native16||v.errors||v.turns.length!==7||v.kill&&v.kill!==13||
+      if((!e.fixed&&!v.native16)||v.errors||v.turns.length!==7||v.kill&&v.kill!==13||
         v.turns.some(t=>t.blocked||t.start<t.spent||t.start>30||t.end<0||t.end>30||t.arrival?.hp===0||t.rows.some(r=>!r.hp||r.hpAfterHit===0)))continue;
       const total=v.total-v.turns.at(-1).secondTick;
       if(total!==x.score)continue;

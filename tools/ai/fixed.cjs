@@ -1,0 +1,101 @@
+'use strict';
+// A fixed turn script with one non-weak target. Never infer a boss from another season.
+const {check,json}=require('./catalog.cjs');
+function fields(obj,required,optional=[]){
+  check(obj&&typeof obj==='object'&&!Array.isArray(obj),'設定須為物件');
+  for(const k of required)check(Object.hasOwn(obj,k),'尚缺 '+k);
+  for(const k of Object.keys(obj))check(required.includes(k)||optional.includes(k),'fixed-v1 不支援 '+k);
+}
+function initial(profile,id){
+  const T=require('../../src/planner.js'),B=require('../../src/book.js');
+  fields(profile,['id','engine','catalog','boss','rounds','team','allCrit','target','scope'],['seeds','benchmark','conclusions']);
+  check(profile.id===id&&profile.engine==='fixed-v1'&&profile.scope==='single-neutral','需明確指定本期 ID、fixed-v1 與 single-neutral');
+  const {target,boss,team,rounds,allCrit}=profile;
+  check([13,15].includes(target)&&Array.isArray(rounds)&&rounds.length===(target+1)/2,'需完整列出 T13 或 T15 的每次敵方行動');
+  fields(boss,['name','hp','def','initial','regen','normal','chain']);
+  const label=s=>typeof s==='string'&&s.trim()&&s.length<=40&&!/[<>&]/.test(s);
+  check(label(boss.name)&&typeof allCrit==='boolean','首領名稱或致命模式不正確');
+  check(Array.isArray(team)&&team.length>=1&&team.length<=8,'固定劇本支援 1～8 名隊員');
+  const actors=team.map(slot=>{
+    fields(slot,['name','skills'],['ref','equipment','training']);
+    const ch=T.battle.characters.get(slot.name),choices=new Map();
+    check(ch&&Array.isArray(slot.skills),'圖鑑查無角色或技能清單');
+    const costumes=slot.skills.map(s=>{
+      fields(s,['id','level','potential']);
+      const c=ch.costumes.find(v=>v.costumeId===s.id);
+      const row=c&&B.rowFor(c,s.level,s.potential);
+      check(row&&!choices.has(s.id)&&s.id!=='Diana_3','技能不存在、重複或涉及召喚 '+s.id);
+      check(!row.extra&&!B.convert(c,row).omitted.length,'此技能仍有未支援效果 '+s.id);
+      choices.set(s.id,row);
+      return c;
+    });
+    const u=B.makeUnit({...ch,costumes},choices);
+    return {...u,...T.battle.gear(u,slot),...(slot.training?{training:slot.training}:{})};
+  });
+  check(new Set(actors.map(u=>u.name)).size===actors.length,'隊員不可重複');
+  const base=T.create('guild',actors,rounds.length);
+  const {name,...stats}=boss;
+  Object.assign(base,stats,{enemy:name,name,allCrit});
+  rounds.forEach((r,j)=>{
+    fields(r,['boss','area','incoming','incomingType','clear','delta','scale']);
+    check(label(r.boss)&&Number.isSafeInteger(r.incoming)&&['物','魔'].includes(r.incomingType),'請核對第 '+(2*j+2)+' 回合名稱、傷害與類型');
+    Object.assign(base.rounds[j],r);
+  });
+  const seeds=profile.seeds??[{}];
+  check(Array.isArray(seeds)&&seeds.length>0&&seeds.length<=16,'需 1～16 條建檔用排軸');
+  return seeds.map(seed=>{
+    fields(seed,[],['pos','order','actions']);
+    const p=structuredClone(base);
+    for(const [field,values] of Object.entries(seed)){
+      check(Array.isArray(values)&&values.length===rounds.length,'各輪需指定 '+field);
+      values.forEach((row,j)=>{
+        check(Array.isArray(row)&&row.length===actors.length,'欄位數量須與隊員相同');
+        p.rounds[j][field]=field==='actions'?row.map(a=>{
+          check(Number.isSafeInteger(a)&&a>=0&&a<=67,'技能須以 4×技能序號＋爆發填寫');
+          return T.action(a>>2,a&3);
+        }):row;
+      });
+    }
+    return T.clean(p);
+  });
+}
+function simulate(T,p){
+  const v=T.simulate(p),last=v.turns.at(-1);
+  // A final enemy tick cannot give an earlier player-turn kill.
+  if(v.kill===last.t&&v.total-last.secondTick<p.hp)v.kill=0;
+  return v;
+}
+function adapter(m){
+  const T=require('../../src/planner.js');
+  const base=m.event.template;
+  const units=base.units.map(u=>[u.name]);
+  function encode(p){
+    return {units,allCrit:p.allCrit,turns:p.rounds.map(r=>[0,r.pos,r.order,r.actions.map(a=>a.id*4+a.b)])};
+  }
+  function restore(turns){
+    return {...base,rounds:turns.map(([,pos,order,a],i)=>({...base.rounds[i],pos,order,
+      actions:a.map(n=>T.action(n>>2,n&3))}))};
+  }
+  function decode(data){
+    check(data.allCrit===base.allCrit&&json(data.units)===json(units)&&data.turns.length===base.rounds.length,'劇本或陣容不一致');
+    return restore(data.turns);
+  }
+  function validateNew(p){
+    const q=T.clean(p);
+    check(q.units.length===units.length&&q.rounds.length===base.rounds.length&&!q.waterRaid,'固定劇本輸入不符');
+    return q;
+  }
+  function prepare(p){
+    return {input:encode(p).turns,restore,fromTurns:turns=>turns,evaluate(turns){
+      const v=simulate(T,restore(turns));
+      const total=v.total-v.turns.at(-1).secondTick;
+      return {invalid:v.errors,kill:v.kill,death:v.turns.some(t=>t.rows.some(r=>!r.hp||r.hpAfterHit===0)),
+        debt:v.turns.some(t=>t.spent>t.start),total,d13:total};
+    }};
+  }
+  return {T:{...T,simulate:p=>simulate(T,p)},decode,encode,validateNew,prepare,fixed:true};
+}
+function trace(v){
+  return v.turns.map(t=>[t.start,t.spent,t.end,t.roundDamage,t.rows.reduce((s,r)=>s+(r.incoming||0),0),t.purged.length]);
+}
+module.exports={adapter,initial,trace,fields};
