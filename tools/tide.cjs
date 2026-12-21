@@ -5,7 +5,7 @@ const {open,best,get}=require('./ai/store.cjs');
 const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
 const commands={
   'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
-  compare:'seeds',mix:'seeds take budget workers random',
+  hunt:'budget workers seeds turn et random',compare:'seeds',mix:'seeds take budget workers random',
   challenge:'target rounds budget random seeds',
   status:'since',best:'target tier et crit limit',solve:'target tier et crit limit seeds workers budget mode random',
   progress:'since',turn:'id turn',skill:'id level potential',gear:'id',boss:'',
@@ -52,7 +52,7 @@ async function main(argv){
     rebuild('history');
     return {active:changed.active,archived:changed.archived};
   }
-  const write=['solve','challenge','mix'].includes(cmd);
+  const write=['solve','challenge','mix','hunt'].includes(cmd);
   const ctx=open(o.season,write||cmd==='season-new'||cmd==='compare');
   const {db,m,scope}=ctx;
   const season=m.id;
@@ -62,6 +62,7 @@ async function main(argv){
   const before=refresh?count():0;
   try{
     check(!ctx.frozen||!write,'封存庫只供查詢和重播，請先啟用或新建期別');
+    if(cmd==='hunt')return await require('./ai/hunt.cjs').hunt(ctx,o);
     if(cmd==='compare')return require('./ai/mix.cjs').compare(ctx,o);
     if(cmd==='mix'){
       check(o.budget===undefined||o.budget>0,'budget 需大於零');
@@ -92,7 +93,8 @@ async function main(argv){
       const totals=db.prepare("SELECT count(*) jobs,count(CASE WHEN expires>=unixepoch() THEN 1 END) running,coalesce(sum(json_extract(checkpoint,'$.attempted')),0) attempted,coalesce(sum(json_extract(checkpoint,'$.evaluated')),0) computed FROM job").get();
       const recent=db.prepare("SELECT seed,json_extract(checkpoint,'$.bestId') best,json_extract(checkpoint,'$.attempted') attempted FROM job ORDER BY rowid DESC LIMIT 3").all();
       const wins=db.prepare("SELECT id FROM plan WHERE kill=target AND total>=needed AND rule=? ORDER BY total DESC LIMIT 5").all(m.rule).map(r=>r.id);
-      return delta({season,...totals,duplicates:totals.attempted-totals.computed,recent,wins},o.since);
+      const skipped=db.prepare("SELECT coalesce(sum(coalesce(json_extract(checkpoint,'$.hits'),0)+coalesce(json_extract(checkpoint,'$.blocked'),0)),0) as skipped FROM job").get().skipped;
+      return delta({season,...totals,computed:totals.computed-skipped,duplicates:totals.attempted-totals.computed,skipped,recent,wins},o.since);
     }
     if(cmd==='boss')return {season,...m.event.boss,benchmark:m.benchmark};
     if(cmd==='turn'){

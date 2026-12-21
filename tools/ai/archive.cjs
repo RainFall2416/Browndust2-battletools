@@ -74,4 +74,4 @@ function main([command,...args]){
     return {file};
   }finally{ctx.db.close()}
 }
-module.exports={main};
+module.exports={main,number};

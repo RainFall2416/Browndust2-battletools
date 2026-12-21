@@ -31,8 +31,7 @@ function claim(db,id,seed,params,budget){
     return {owner,s};
   });
 }
-function mutate(turns,p,mode,random) {
-  const j=random(turns.length);
+function mutate(turns,p,mode,random,j=random(turns.length)) {
   const [hero,pos,order,acts]=turns[j];
   if(!p.route16){
     const i=random(order.length);
@@ -88,11 +87,15 @@ function rows(k,turns){
 function run(ctx,e,options){
   const {db,m}=ctx,{seed:ref,budget,mode,random}=options, seed=get(db,ref);
   check(seed.rule===m.rule,'新搜尋不允許沿用舊規則 '+ref);
-  const id=jobId(ctx,seed,mode,random);
-  const {owner,s,state}=claim(db,id,seed,{mode,random},budget);
+  const {policy}=options;
+  const id=jobId(ctx,seed,policy?[mode,policy]:mode,random);
+  const {owner,s,state}=claim(db,id,seed,{mode,random,policy},budget);
+  const counters=['hits','blocked','probes','switches','grafts','graftValid','verified'];
+  for(const key of counters)s[key]??=0;
   const before={...s};
   const report=status=>({seed:ref,job:id,status,attempted:s.attempted,computed:s.evaluated-before.evaluated,
     duplicates:s.attempted-before.attempted-(s.evaluated-before.evaluated),screened:s.screened-before.screened,
+    ...(policy?Object.fromEntries(counters.map(k=>[k,s[k]-before[k]])):{}),
     best:s.bestId,gap:seed.needed-s.best,won:!!s.won});
   if(!owner)return report(state);
   const pending=db.prepare('INSERT OR IGNORE INTO seen VALUES(?,?)');
@@ -104,18 +107,45 @@ function run(ctx,e,options){
     check(exact(base,e.encode(k.restore(k.input)).turns)===seed.exact,'不支援此種子的技能或出手序');
     const initial=get(db,s.bestId).data.turns;
     let anchor=initial;
+    const cache=policy&&require('./state.cjs').stateCache(k,p);
+    const adaptive=policy&&require('./adaptive.cjs');
+    const pieces=policy?.pieces||[];
+    s.stats??=pieces.map(()=>[0,0]);
     const rand=n=>Math.floor(((s.rng=(Math.imul(s.rng,1664525)+1013904223)>>>0)/4294967296)*n);
     while(s.attempted<budget&&!s.won){
       const count=Math.min(chunkSize,budget-s.attempted), batch=new Map();
       const rates=s.arms.map(([n,good])=>(good+1)/(n+4));
       const exploit=rates.indexOf(Math.max(...rates));
+      const phase=policy&&adaptive.choosePhase(s,policy.offset);
+      // Keep exploring under-sampled donors, but prefer splices with a track
+      // record of clearing the SP, survival, cooldown and gauge checks.
+      const promising=pieces.filter((_,i)=>s.stats[i][0]<12||s.stats[i][1]*5>=s.stats[i][0]);
       for(let i=0;i<count;i++){
         const arm=mode==='auto'?(rand(4)===0?exploit:rand(4)):strategies.indexOf(mode);
         const turns=(rand(5)?anchor:seed.data.turns).map(([g,p,o,a])=>[g,p.slice(),o.slice(),a.slice()]);
-        const changes=1+rand(Math.min(5,2+Math.floor(s.stale/4)));
-        for(let h=0;h<changes;h++)mutate(turns,p,strategies[h&&mode==='auto'?rand(4):arm],rand);
+        let changes=1+rand(Math.min(5,2+Math.floor(s.stale/4))),piece,focus;
+        if(policy){
+          const direct=s.attempted+i<pieces.length;
+          if(direct||phase==='splice'||!rand(5)){
+            const menu=!direct&&promising.length&&rand(5)?promising:pieces;
+            piece=adaptive.graft(turns,menu,rand,direct?s.attempted+i:undefined);
+          }
+          focus=policy.focus??piece?.end??(turns.length-1-rand(3));
+          if(direct)changes=0;
+          else if(phase==='burst'){
+            adaptive.transfer(turns,p,rand,focus);
+            changes=1+rand(3);
+          }else if(phase==='range')changes=3+rand(4);
+          else if(phase==='splice')changes=2+rand(3);
+        }
+        for(let h=0;h<changes;h++){
+          let action=strategies[h&&mode==='auto'?rand(4):arm];
+          if(policy&&phase!=='range'&&action==='skill'&&rand(4))action=strategies[rand(2)];
+          const j=policy&&phase!=='range'&&rand(3)===0?focus:undefined;
+          mutate(turns,p,action,rand,j);
+        }
         const key=exact(base,turns);
-        batch.set(key,{turns,arm,key});
+        batch.set(key,{turns,arm,key,source:piece?.source,donor:piece&&pieces.indexOf(piece)});
       }
       // The lease, admission and checkpoint are transactional. Never hold a lock while simulating.
       const todo=transaction(db,()=>{
@@ -125,11 +155,14 @@ function run(ctx,e,options){
       s.attempted+=count;
       s.evaluated+=todo.length;
       const improvements=[];
-      for(const {turns,arm,key} of todo){
-        const x=rows(k,turns), z=k.evaluate(x);
+      for(const {turns,arm,key,source,donor} of todo){
+        const hits=cache?.stats.hits;
+        const x=rows(k,turns), z=cache?cache.evaluate(x):k.evaluate(x);
+        if(source){s.grafts++;s.stats[donor][0]++}
         s.arms[arm][0]++;
         if(!z||z.invalid||z.debt||z.death||(!e.fixed&&z.openingGauge<1000)||(z.kill&&z.kill!==seed.target))continue;
-        s.screened++;
+        if(!cache||hits===cache.stats.hits)s.screened++;
+        if(source){s.graftValid++;s.stats[donor][1]++}
         const score=seed.target===13?z.d13:z.total;
         if(score>=s.best*0.98)s.arms[arm][1]++;
         if(score<=s.best)continue;
@@ -151,8 +184,9 @@ function run(ctx,e,options){
         s.won=v.kill===seed.target&&total>=goal(m,seed.target);
         anchor=turns;
         improvements.push({id:s.bestId,rule:m.rule,tier:seed.tier,target:seed.target,total,needed:seed.needed,kill:v.kill,
-          data,damage:v.turns.map(t=>t.roundDamage),parent:ref,job:id,passed:s.won});
+          data,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id,passed:s.won});
       }
+      if(cache)for(const key of ['hits','blocked','probes'])s[key]=before[key]+cache.stats[key];
       s.stale=improvements.length?0:s.stale+1;
       transaction(db,()=>{
         check(commit.run(json(s),id,owner).changes===1,'過期工作不可提交');
@@ -180,19 +214,22 @@ async function solve(ctx,options){
   let cursor=0;
   async function next(){
     while(cursor<seeds.length){
-      const seed=seeds[cursor++];
+      const index=cursor++,seed=seeds[index];
+      const policy=options.policies?.[index];
       const r=await new Promise((resolve,reject)=>{
-        const worker=new Worker(__filename,{workerData:{season:ctx.m.id,scope:ctx.scope,seed,mode,budget,random}});
+        const worker=new Worker(__filename,{workerData:{season:ctx.m.id,scope:ctx.scope,seed,mode,budget:options.budgets?.[index]??budget,random,policy}});
         worker.once('message',value=>value.error?reject(Error(value.error)):resolve(value));
         worker.once('error',reject);
         worker.once('exit',n=>{if(n)reject(Error('worker exit '+n))});
       });
       results.push(r);
+      if(options.policies&&r.won)cursor=seeds.length;
     }
   }
   await Promise.all(Array.from({length:Math.min(workers,seeds.length)},next));
   const sum=key=>results.reduce((a,r)=>a+r[key],0);
   const ranked=results.sort((a,b)=>a.gap-b.gap||a.seed.localeCompare(b.seed));
+  if(options.policies)return ranked;
   return {season:ctx.m.id,groups:results.length,computed:sum('computed'),duplicates:sum('duplicates'),
     screened:sum('screened'),busy:results.filter(r=>r.status==='busy').length,
     cached:results.filter(r=>r.status==='cached').length,wins:results.filter(r=>r.won).map(r=>r.best),
