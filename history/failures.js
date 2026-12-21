@@ -23,15 +23,15 @@
     for(const id of ['windPairs','lineupPairs','gearPairs'])$(id).closest('details').hidden=true;
     $('ref').hidden=$('et').hidden=true;
   }
-  const tier = cases.map(c=>fixed?'fixed':c.primary!==undefined?'primary':c.rule==='carry71' ? T.battle.carryTier(c.p) : c.p.units[0].ref===24 ? 'past24' : 'past23'), labels={...T.battle.tierNames,fixed:'固定劇本',primary:'單主力 24'};
+  const scope=JSON.parse($('scope').textContent);
+  const {counts,limit}=scope, initial=cases.length;
+  const index=new Map(cases.map((c,i)=>[c.id,i]));
+  const tierOf=c=>fixed?'fixed':c.primary!==undefined?'primary':c.rule==='carry71'?T.battle.carryTier(c.p):c.p.units[0].ref===24?'past24':'past23';
+  const tier=cases.map(tierOf),labels={...T.battle.tierNames,fixed:'固定劇本',primary:'單主力 24'};
   const caption=i=>tier[i].startsWith('past')?'先前 · '+cases[i].p.name.split(' · ')[1]:labels[tier[i]];
-  function best(target, ref) {
-    return cases.reduce((winner, c, i) => {
-      if (c.invalid || c.longer || c.target !== target || (ref ? tier[i] !== ref : tier[i].startsWith('past'))) return winner;
-      return winner < 0 || c.total > cases[winner].total ? i : winner;
-    }, -1);
-  }
-  $('picks').innerHTML = [13, 15]
+  const targets=Object.keys(counts).filter(k=>k!=='all').map(Number);
+  const best=(target,ref)=>index.get(scope.picks[target+'/'+ref])??-1;
+  $('picks').innerHTML = targets
     .flatMap((target) =>
       (fixed?['fixed']:['primary','standard','weapon','gloves','both','crossWG','crossGW','partial']).map((ref) => {
         const i = best(target, ref);
@@ -54,31 +54,14 @@
       })
     )
     .join('');
-  const pairs = new Map();
-  cases.forEach((c,i) => {
-    const u = c.p.units;
-    if (c.invalid || c.longer || c.rule !== 'carry71' || c.target !== 13 || !c.p.allCrit || u.length !== 8 ||
-      ['芮彼泰雅','海倫娜','黛安娜','黎維塔','克蕾西亞','ET001'].some((name,j)=>u[j].name !== name) ||
-      u.slice(6).some(a => a.attribute !== '風')) return;
-    const key = u.slice(6).map(a=>a.name).sort().join('/');
-    if (!pairs.has(key) || c.total > cases[pairs.get(key)].total) pairs.set(key,i);
-  });
-  const wind = [...pairs.values()].sort((a,b)=>cases[b].total-cases[a].total);
+  const wind=scope.wind.map(id=>index.get(id)).sort((a,b)=>cases[b].total-cases[a].total);
   $('windPairs').innerHTML = table(['主力搭配','我方結算傷害','距離本組最高傷害','排程'],wind.map(i=>{
     const c = cases[i];
     return row([c.p.units.slice(6).map(a=>a.name).join('、'),fmt(c.total),fmt(cases[wind[0]].total-c.total),
       '<button data-pick="'+i+'">'+caseId(i)+'</button>']);
   }));
-  const lineups = new Map();
-  cases.forEach(({ rule, p, target, total }, i) => {
-    if (cases[i].invalid||cases[i].longer||rule !== 'carry71' || !p.allCrit ||
-        ['芮彼泰雅','海倫娜','黛安娜'].some((name,j) => p.units[j].name !== name) ||
-        p.units[6].name !== '涅肯達莉亞' || p.units[7].name !== '達非') return;
-    const key = p.units.slice(3,5).map(u => u.name).sort().join('、');
-    if (!lineups.has(key)) lineups.set(key, { name:key, best:{} });
-    const { best } = lineups.get(key), slot = target + '/' + p.units.length;
-    if (best[slot] == null || total > cases[best[slot]].total) best[slot] = i;
-  });
+  const lineups=scope.teams.map(({name,best})=>({name,best:Object.fromEntries(
+    Object.entries(best).map(([key,id])=>[key,index.get(id)]))}));
   function resultCell(i) {
     if (i == null) return '—';
     const { target, kill, total, p } = cases[i];
@@ -86,7 +69,7 @@
     return '<button data-pick="' + i + '">' + caseId(i) + '</button> ' + label;
   }
   $('lineupPairs').innerHTML = [13,15].map(target => {
-    const group = [...lineups.values()].map(({ name, best }) => {
+    const group = lineups.map(({ name, best }) => {
       const one = best[target+'/8'], two = best[target+'/9'];
       return { name, one, two, high:Math.max(cases[one]?.total ?? 0, cases[two]?.total ?? 0) };
     }).filter(g => g.high).sort((a,b) => b.high-a.high);
@@ -95,17 +78,9 @@
   }).join('');
   // These comparisons use the totals captured at registration. Opening the
   // page never runs the archived plans through a new set of equipment rules.
-  const gearGroups = {13:new Map(),15:new Map()};
-  function upgraded(u) {
-    const parts=u.equipment.filter(e=>e.ref===24).map(e=>T.battle.items.get(e.id).part);
-    return Number(parts.includes('Weapon'))+2*Number(parts.includes('Gloves'));
-  }
-  cases.forEach(({p,target,note},i)=>{
-    if (cases[i].invalid||cases[i].longer||fixed||!note?.startsWith('雙風固定排程對照。')) return;
-    const group=gearGroups[target], n=upgraded(p.units[6]), d=upgraded(p.units[7]), key=n*4+d;
-    if (!group.has(key)) group.set(key,{n,d});
-    group.get(key)[p.allCrit?'full':'normal']=i;
-  });
+  const gearGroups={13:new Map(),15:new Map()};
+  for(const {target,n,d,normal,full} of scope.gear)
+    gearGroups[target].set(4*n+d,{n,d,normal:index.get(normal),full:index.get(full)});
   const parts=['無','武器','手部','兩件'];
   $('gearPairs').innerHTML=[13,15].map(t=>{
     const rows=gearGroups[t], base=rows.get(0);
@@ -119,12 +94,9 @@
       [...rows.values()].filter(r=>r.normal!=null&&r.full!=null).sort((a,b)=>cases[b.normal].total-cases[a.normal].total).map(({n,d,full,normal})=>
         row([parts[n],parts[d],resultCell(normal),delta(normal,base.normal),resultCell(full),delta(full,base.full)])));
   }).join('');
-  const at = cases.findIndex((c,i)=>caseId(i)===location.hash.slice(1)||location.hash==='#'+c.id);
-  let selected = cases[at] ? at : cases.length-1,
-    filter = 0,
-    turn = 0,
-    v;
-  const catalog = cases.map((c,i) => {
+  const serial=c=>Number(c.id.slice(1));
+  let selected=initial-1,filter=0,turn=0,v;
+  function describe(c,i) {
     const text = new Set([caseId(i),c.title,c.note,caption(i)]);
     for (const unit of c.p.units) {
       text.add(unit.name);
@@ -137,11 +109,12 @@
     }
     const score=c.p.units.reduce((n,u)=>n+u.equipment.reduce((s,e)=>s+e.ref,0),0);
     return { c,i,words:[...text].join(' ').toLowerCase(),score };
-  });
+  }
+  const catalog=cases.map(describe);
   const gapText=c=>c.invalid?'已失效':c.longer?'須縮短回合':fmt(Math.max(0,c.needed-c.total));
   // Third and fourth fields are the descending and ascending select values.
   const columns=[
-    ['選擇方案',r=>r.i,'latest',''],
+    ['選擇方案',r=>serial(r.c),'latest',''],
     ['分數',r=>r.score,'score','scoreAsc'],
     ['結果',r=>r.c.invalid?null:+!!r.c.kill,'kill','killAsc'],
     ['我方結算傷害',r=>r.c.total,'total','totalAsc'],
@@ -161,25 +134,91 @@
     const [,value,down]=order();
     results.sort((a,b)=>{
       const x=value(a),y=value(b);
-      if(x==null||y==null)return Number(x==null)-Number(y==null)||b.i-a.i;
-      return (by===down?y-x:x-y)||b.i-a.i;
+      if(x==null||y==null)return Number(x==null)-Number(y==null)||serial(b.c)-serial(a.c);
+      return (by===down?y-x:x-y)||serial(b.c)-serial(a.c);
     });
     return results;
   }
-  function reset() {
-    $('query').value = '';
-    for (const e of $('searches').querySelectorAll('select')) e.value=e.id==='sort'?'latest':'';
+  const blocks=[...document.querySelectorAll('script.older')];
+  const loaded=new Set();
+  let all=false,request=0,timer;
+  function reset(){
+    clearTimeout(timer);
+    request++;
+    all=false;
+    filter=0;
+    $('query').value='';
+    for(const el of $('searches').querySelectorAll('select')) el.value=el.id==='sort'?'latest':'';
   }
-  function refresh() {
-    const rows = matches();
-    if (rows.length) choose(rows[0].i);
-    else list();
+  function releaseOlder(){
+    cases.length=tier.length=catalog.length=initial;
+    loaded.clear();
   }
-  $('query').addEventListener('input',refresh);
-  for (const el of $('searches').querySelectorAll('select')) el.addEventListener('change',refresh);
+  function filtered(){
+    return all||filter||$('query').value.trim()||$('ref').value||$('et').value||$('result').value;
+  }
+  // These non-executable gzip blocks stay packed until a filter asks for them.
+  // An F number can be resolved by range without decoding unrelated blocks.
+  async function unpack(block){
+    const bytes=Uint8Array.from(atob(block.textContent),c=>c.charCodeAt(0));
+    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Response(stream).json();
+  }
+  function needed(){
+    if(!filtered())return [];
+    const exact=$('query').value.trim().match(/(?:^|\s)f(\d+)(?=\s|$)/i);
+    const num=exact&&Number(exact[1]);
+    if(exact&&index.has('F'+num))return [];
+    return blocks.filter(b=>!loaded.has(b)&&
+      (!filter||b.dataset.targets.split(',').includes(String(filter)))&&
+      (!exact||(num>=+b.dataset.first&&num<=+b.dataset.last)));
+  }
+  async function refresh(){
+    clearTimeout(timer);
+    const token=++request;
+    if(!filtered())releaseOlder();
+    const pending=needed();
+    if(pending.length){
+      $('matchCount').textContent='正在查詢較早紀錄…';
+      try{
+        for(const b of pending){
+          const rows=await unpack(b);
+          if(token!==request)return;
+          for(const c of rows){
+            if(index.has(c.id))continue;
+            const i=cases.length;
+            cases.push(c);
+            tier.push(tierOf(c));
+            catalog.push(describe(c,i));
+          }
+          loaded.add(b);
+        }
+      }catch(e){
+        if(token!==request)return;
+        $('matchCount').textContent='無法載入較早紀錄，請重設或使用新版瀏覽器。';
+        console.error(e);
+        return;
+      }
+    }
+    const rows=matches();
+    if(rows.length){
+      try{choose(rows[0].i)}
+      catch(e){
+        $('summary').textContent='無法讀取 · '+e.message;
+        console.error(e);
+      }
+    }else list();
+  }
+  $('query').addEventListener('input',()=>{
+    clearTimeout(timer);
+    request++;
+    if($('query').value.trim()&&blocks.length)timer=setTimeout(refresh,180);
+    else refresh();
+  });
+  for(const el of $('searches').querySelectorAll('select'))el.addEventListener('change',refresh);
   function list() {
     const prior = $('cases').firstElementChild?.scrollTop || 0;
-    $('filters').innerHTML = [0, 13, 15]
+    $('filters').innerHTML = [0,...targets]
       .map(
         (n) =>
           '<button data-filter="' +
@@ -189,12 +228,15 @@
           '">' +
           (n ? 'T' + n : '全部') +
           ' · ' +
-          cases.filter((c) => !n || c.target === n).length +
+          fmt(counts[n||'all']) +
           '</button>'
       )
       .join('');
     const visible = matches();
-    $('matchCount').textContent = visible.length + ' / ' + cases.length + ' 套';
+    const compact=initial<counts.all&&!filtered();
+    $('showAll').hidden=!compact;
+    $('scopeLabel').textContent=compact?'各組高亮與最近 '+fmt(limit)+' 筆，排序僅限目前清單':filtered()?'查詢全期紀錄':'全期紀錄';
+    $('matchCount').textContent=fmt(visible.length)+' / '+fmt(counts.all)+' 套';
     for (const id of ['summary','round','gear']) $(id).hidden = !visible.length;
     if (!visible.length) {
       $('cases').textContent = '沒有符合條件的排軸。請調整搜尋條件或重設。';
@@ -428,18 +470,23 @@
     if (d.sort!=null) {
       const [, ,down,up]=columns[+d.sort],select=$('sort');
       select.value=select.value===down?up:select.value===up?down:up==='gap'?up:down;
+      refresh().then(()=>{
+        const panel=$('cases').firstElementChild;
+        if(panel)panel.scrollTop=0;
+        $('cases').querySelector('[data-sort="'+d.sort+'"]')?.focus({preventScroll:true});
+      });
+    } else if(b.id==='showAll'){
+      all=true;
       refresh();
-      $('cases').firstElementChild.scrollTop=0;
-      $('cases').querySelector('[data-sort="'+d.sort+'"]').focus({preventScroll:true});
     } else if (b.id === 'clearSearch') {
       reset();
-      filter = 0;
       refresh();
     } else if (d.pick != null) {
       reset();
-      filter = cases[+d.pick].target;
+      releaseOlder();
       choose(+d.pick);
     } else if (d.filter != null) {
+      all=false;
       filter = +d.filter;
       refresh();
     } else if (d.case != null || d.id != null) choose(Number(d.case ?? d.id));
@@ -464,10 +511,12 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
   });
-  try {
-    choose(selected);
-  } catch (e) {
-    $('summary').textContent = '無法讀取 · ' + e.message;
-    throw e;
+  function followHash(){
+    const hit=location.hash.match(/^#f(\d+)$/i);
+    reset();
+    if(hit)$('query').value='F'+Number(hit[1]);
+    refresh();
   }
+  window.addEventListener('hashchange',followHash);
+  followHash();
 })();

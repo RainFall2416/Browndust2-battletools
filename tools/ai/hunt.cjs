@@ -132,7 +132,8 @@ async function hunt(ctx,o){
     pieces:fragments(a,choices,focus)}));
   const budgets=teams?split(teams.length,budget).flatMap((n,i)=>split(teams[i].seeds.length,n)):split(anchors.length,budget);
   check(budgets.every(n=>n>0),'請提高分組總預算');
-  const results=await solve(ctx,{seeds:anchors.map(c=>c.id),mode:'auto',workers,budget,random,policies,budgets});
+  const stats={};
+  const results=await solve(ctx,{stats,seeds:anchors.map(c=>c.id),mode:'auto',workers,budget,random,policies,budgets});
   const sum=k=>results.reduce((n,r)=>n+r[k],0);
   const best=results[0],hits=sum('hits'),blocked=sum('blocked');
   const improved=results.find(r=>r.verified);
@@ -142,7 +143,7 @@ async function hunt(ctx,o){
       tested:runs.reduce((n,r)=>n+r.computed+r.duplicates,0),
       ...(best?{best:label(best.best),gap:best.gap,gain:best.total-rows[0].total}:{})};
   });
-  return {random,...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
+  return {random,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
       anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed:sum('computed')-hits-blocked,duplicates:sum('duplicates'),merged,
     hits,blocked,probes:sum('probes'),switches:sum('switches'),grafts:sum('grafts'),
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),

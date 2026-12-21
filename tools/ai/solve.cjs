@@ -2,7 +2,7 @@
 const {randomUUID}=require('node:crypto');
 const {Worker,isMainThread,workerData,parentPort}=require('node:worker_threads');
 const {hash,json,read,check,transaction}=require('./catalog.cjs');
-const {open,seed:usable,engine,insert,inputKey,exact}=require('./store.cjs');
+const {seed:usable,engine,insert,inputKey,exact}=require('./store.cjs');
 const {award,better}=require('./records.cjs');
 const {simulate,replay,screenScore,complete}=require('./replay.cjs');
 
@@ -95,12 +95,15 @@ function rows(k,turns){
   return turns.map(([g,p,o,a])=>({g,p,o:o.filter(i=>i!==8),
     a:a.map((v,i)=>i===8?v>>2:4*k.m.types[i][v>>2]+(v&3))}));
 }
-function run(ctx,e,options){
-  const {db,m}=ctx,{seed:ref,budget,mode,random}=options, seed=usable(db,ref);
-  check(seed.rule===m.rule,'新搜尋不允許沿用舊規則 '+ref);
-  const {policy}=options;
-  const id=jobId(ctx,seed,policy?[mode,policy]:mode,random);
-  const {owner,s,state}=claim(db,id,seed,{mode,random,policy},budget);
+// The main thread owns the only boss connection for this search. Each lane
+// has one outstanding request at most. Never hold a DB lock while waiting on a worker.
+function ask(message){
+  return new Promise((resolve,reject)=>{
+    parentPort.once('message',r=>r.error?reject(Error(r.error)):resolve(r));
+    parentPort.postMessage(message);
+  });
+}
+async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initial}){
   const counters=['hits','blocked','probes','switches','grafts','graftValid','verified'];
   for(const key of counters)s[key]??=0;
   const before={...s};
@@ -109,15 +112,10 @@ function run(ctx,e,options){
     ...(policy?Object.fromEntries(counters.map(k=>[k,s[k]-before[k]])):{}),
     best:s.bestId,kill:s.bestKill,total:s.best,record:s.record,gap:(s.bestKill&&s.bestKill<seed.target?m.event.boss.hp:seed.needed)-s.best,won:!!s.won});
   if(!owner)return report(state);
-  const pending=db.prepare('INSERT OR IGNORE INTO seen(k) VALUES(?)');
-  const reserve=db.prepare('INSERT INTO pending_batch(owner,keys) VALUES(?,?)');
-  const renew=db.prepare('UPDATE job SET expires=unixepoch()+120 WHERE id=? AND owner=?');
-  const commit=db.prepare('UPDATE job SET checkpoint=?,expires=unixepoch()+120 WHERE id=? AND owner=?');
-  const finish=db.prepare('DELETE FROM pending_batch WHERE owner=?');
-  try{
+  const e=engine({m,pinned});
+  {
     const p=e.validateNew(e.decode(seed.data)), k=e.prepare(p), base=inputKey(seed.data);
     check(exact(base,e.encode(k.restore(k.input)).turns)===seed.exact,'不支援此種子的技能或出手序');
-    const initial=usable(db,s.bestId).data.turns;
     let anchor=initial;
     const cache=policy&&require('./state.cjs').stateCache(k,p);
     const adaptive=policy&&require('./adaptive.cjs');
@@ -160,14 +158,11 @@ function run(ctx,e,options){
         batch.set(key,{turns,arm,key,source:piece?.source,donor:piece&&pieces.indexOf(piece)});
       }
       // The lease, admission and checkpoint are transactional. Never hold a lock while simulating.
-      const entries=[...batch.values()].map(v=>[v,Buffer.from(v.key,'hex')]);
-      const todo=transaction(db,()=>{
-        check(renew.run(id,owner).changes===1,'工作租約已轉移');
-        const accepted=[],undo=[];
-        for(const [v,key] of entries)if(pending.run(key).changes){accepted.push(v);undo.push(key)}
-        if(undo.length)reserve.run(owner,Buffer.concat(undo));
-        return accepted;
-      });
+      const entries=[...batch.values()];
+      const keys=Buffer.concat(entries.map(v=>Buffer.from(v.key,'hex')));
+      const {mask,stop}=await ask({keys});
+      if(stop)return report('superseded');
+      const todo=entries.filter((_,i)=>mask[i]);
       s.attempted+=count;
       s.evaluated+=todo.length;
       const improvements=[];
@@ -202,17 +197,75 @@ function run(ctx,e,options){
       }
       if(cache)for(const key of ['hits','blocked','probes'])s[key]=before[key]+cache.stats[key];
       s.stale=improvements.length?0:s.stale+1;
-      transaction(db,()=>{
-        for(const result of improvements){
-          insert(db,result);
-          const record=result.kill&&award(db,result.id);
-          if(record){s.won=true;s.record=record}
-        }
-        check(commit.run(json(s),id,owner).changes===1,'過期工作不可提交');
-        finish.run(owner);
-      });
+      const {record}=await ask({improvements,checkpoint:s});
+      if(record){s.won=true;s.record=record}
     }
     return report(s.won?'won':'done');
+  }
+}
+function writer(db,stats){
+  const pending=db.prepare('INSERT OR IGNORE INTO seen(k) VALUES(?)');
+  const reserve=db.prepare('INSERT INTO pending_batch(owner,keys) VALUES(?,?)');
+  const renew=db.prepare('UPDATE job SET expires=unixepoch()+120 WHERE id=? AND owner=?');
+  const commit=db.prepare('UPDATE job SET checkpoint=?,expires=unixepoch()+120 WHERE id=? AND owner=?');
+  const finish=db.prepare('DELETE FROM pending_batch WHERE owner=?');
+  const faster=db.prepare('SELECT 1 FROM active_trophy WHERE turn<15 LIMIT 1');
+  return (id,owner,target,message)=>{
+    const start=performance.now();
+    return transaction(db,()=>{
+      const wait=performance.now()-start;
+      stats.locks++;
+      stats.waitMs+=wait;
+      stats.maxWaitMs=Math.max(wait,stats.maxWaitMs);
+      return apply(id,owner,target,message);
+    });
+  };
+  function apply(id,owner,target,message){
+    if(message.keys){
+      if(target===15&&faster.get())return {stop:true};
+      check(renew.run(id,owner).changes===1,'工作租約已轉移');
+      const keys=message.keys,mask=new Uint8Array(keys.length/32),undo=[];
+      for(let i=0;i<mask.length;i++){
+        const key=keys.subarray(i*32,i*32+32);
+        if(pending.run(key).changes){mask[i]=1;undo.push(key)}
+      }
+      if(undo.length)reserve.run(owner,Buffer.concat(undo));
+      return {mask};
+    }
+    const {improvements,checkpoint}=message;
+    for(const result of improvements){
+      insert(db,result);
+      const record=result.kill&&award(db,result.id);
+      if(record){checkpoint.won=true;checkpoint.record=record}
+    }
+    check(commit.run(json(checkpoint),id,owner).changes===1,'過期工作不可提交');
+    finish.run(owner);
+    return {record:checkpoint.record};
+  }
+}
+async function lane(ctx,write,{seed:ref,budget,random,policy},mode){
+  const {db,m,pinned}=ctx,seed=usable(db,ref);
+  check(seed.rule===m.rule,'新搜尋不允許沿用舊規則 '+ref);
+  const id=jobId(ctx,seed,policy?[mode,policy]:mode,random);
+  const {owner,s,state}=claim(db,id,seed,{mode,random,policy},budget);
+  const data={m,pinned,ref,budget,mode,policy,id,seed,owner,s,state};
+  if(!owner)return run(data);
+  try{
+    data.initial=usable(db,s.bestId).data.turns;
+    return await new Promise((resolve,reject)=>{
+      const worker=new Worker(__filename,{workerData:data});
+      let result;
+      worker.on('message',message=>{
+        if(message.done){result=message;return}
+        try{worker.postMessage(write(id,owner,seed.target,message))}
+        catch(e){worker.postMessage({error:e.message})}
+      });
+      worker.once('error',reject);
+      worker.once('exit',code=>{
+        if(code||!result||result.error)reject(Error(ref+' '+(result?.error||'worker exit '+code)));
+        else resolve(result.value);
+      });
+    });
   }finally{
     transaction(db,()=>{
       release(db,owner);
@@ -247,22 +300,24 @@ async function solve(ctx,options){
   for(const id of seeds)check(usable(ctx.db,id).rule===ctx.m.rule,'舊規則僅可重播 '+id);
   ctx.db.exec('CREATE INDEX IF NOT EXISTS inflight ON seen(owner) WHERE owner IS NOT NULL;'+
     'CREATE TABLE IF NOT EXISTS pending_batch(owner TEXT PRIMARY KEY,keys BLOB NOT NULL) WITHOUT ROWID');
-  const results=[],jobs=lanes(options);
+  ctx.db.exec('PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=8192');
+  const stats=options.stats??{};
+  Object.assign(stats,{locks:0,waitMs:0,maxWaitMs:0});
+  const results=[],jobs=lanes(options),write=writer(ctx.db,stats);
   let cursor=0;
   async function next(){
     while(cursor<jobs.length){
-      const {seed,budget,random,policy}=jobs[cursor++];
-      const r=await new Promise((resolve,reject)=>{
-        const worker=new Worker(__filename,{workerData:{season:ctx.m.id,scope:ctx.scope,seed,mode,budget,random,policy}});
-        worker.once('message',value=>value.error?reject(Error(value.error)):resolve(value));
-        worker.once('error',reject);
-        worker.once('exit',n=>{if(n)reject(Error('worker exit '+n))});
-      });
-      results.push(r);
-      if(options.policies&&r.won)cursor=jobs.length;
+      try{
+        const r=await lane(ctx,write,jobs[cursor++],mode);
+        results.push(r);
+        if(options.policies&&(r.won||r.status==='superseded'))cursor=jobs.length;
+      }catch(err){cursor=jobs.length;throw err}
     }
   }
-  await Promise.all(Array.from({length:Math.min(workers,jobs.length)},next));
+  // On failure finish the remaining in-flight transactions before the caller closes SQLite.
+  const settled=await Promise.allSettled(Array.from({length:Math.min(workers,jobs.length)},next));
+  const failed=settled.find(x=>x.status==='rejected');
+  if(failed)throw failed.reason;
   const sum=key=>results.reduce((a,r)=>a+r[key],0);
   const ranked=results.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total||a.seed.localeCompare(b.seed));
   if(options.policies)return ranked;
@@ -272,14 +327,7 @@ async function solve(ctx,options){
     top:ranked.slice(0,3).map(({seed,best,gap,attempted})=>({seed,best,gap,attempted}))};
 }
 if(!isMainThread){
-  try{
-    const ctx=open(workerData.season);
-    try{
-      check(!ctx.frozen&&ctx.scope===workerData.scope,'期別已變更');
-      ctx.db.exec('PRAGMA cache_size=-16384; PRAGMA wal_autocheckpoint=8192');
-      parentPort.postMessage(run(ctx,engine(ctx),workerData));
-    }
-    finally{ctx.db.close()}
-  }catch(e){parentPort.postMessage({error:workerData.seed+' '+e.message})}
+  run(workerData).then(value=>parentPort.postMessage({done:true,value}),
+    e=>parentPort.postMessage({done:true,error:e.message}));
 }
 module.exports={solve,rows,mutate,lanes};

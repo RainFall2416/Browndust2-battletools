@@ -6,6 +6,7 @@ const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
 const commands={
   'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
   'boss-team':'id file size budget random allow from',
+  loop:'target budget workers batches', 'loop-status':'', 'loop-stop':'target',
   hunt:'target budget workers seeds turn et random groups offset',compare:'seeds',mix:'seeds take budget workers random',
   challenge:'target rounds budget random seeds',
   status:'since',best:'target tier et crit limit',solve:'target tier et crit limit seeds workers budget mode random',
@@ -22,7 +23,7 @@ function parse(argv){
   check(new Set(tokens.map(t=>t.name)).size===tokens.length,'參數不可重複');
   for(const [k,v] of Object.entries(values)){
     check(v.length>0,'不可留空 '+k);
-    if(['target','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','size','groups','offset'].includes(k)){
+    if(['target','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','batches','size','groups','offset'].includes(k)){
       check(/^\d+$/.test(v)&&Number.isSafeInteger(+v),'需為正整數或零 '+k);
       values[k]=+v;
     }
@@ -63,6 +64,7 @@ async function main(argv){
   const before=refresh?count():0;
   try{
     check(!ctx.frozen||!write,'封存庫只供查詢和重播，請先啟用或新建期別');
+    if(cmd==='loop'||cmd==='loop-status'||cmd==='loop-stop')return await require('./ai/loop.cjs').control(ctx,cmd,o);
     if(cmd==='hunt')return await require('./ai/hunt.cjs').hunt(ctx,o);
     if(cmd==='compare')return require('./ai/mix.cjs').compare(ctx,o);
     if(cmd==='mix'){

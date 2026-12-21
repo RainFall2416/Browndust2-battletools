@@ -1,0 +1,120 @@
+'use strict';
+// A single controller per target and boss. Children run one bounded hunt
+// at a time, so the engine and in-memory caches are reset between batches.
+const fs=require('node:fs');
+const {spawnSync}=require('node:child_process');
+const {setTimeout:delay}=require('node:timers/promises');
+const {active,check,json,transaction}=require('./catalog.cjs');
+const {standings}=require('./records.cjs');
+
+function alive(pid){
+  try{process.kill(pid,0);return true}catch(e){return e.code!=='ESRCH'}
+}
+function list(db){
+  if(!db.prepare("SELECT 1 FROM sqlite_master WHERE name='search_loop'").get())return [];
+  return db.prepare('SELECT * FROM search_loop ORDER BY target').all().map(r=>({
+    target:r.target,pid:r.pid,running:!!r.pid&&alive(r.pid),stopping:!!r.stop,
+    updated:r.updated,...JSON.parse(r.info)
+  }));
+}
+function status(ctx){
+  const {db}=ctx;
+  const jobs=db.prepare('SELECT count(*) jobs,sum(expires<unixepoch()) expired FROM job WHERE owner IS NOT NULL').get();
+  const pending=db.prepare("SELECT 1 FROM sqlite_master WHERE name='pending_batch'").get()?
+    db.prepare('SELECT count(*) n FROM pending_batch').get().n:0;
+  return {season:ctx.m.id,current:standings(ctx).current,jobs:jobs.jobs,expired:jobs.expired||0,pending,loops:list(db)};
+}
+function stopReason(record,target,baseline){
+  if(!record)return;
+  if(record.turn<target)return 'shorter';
+  if(record.turn===target&&(target===13||record.total>baseline))return 'goal';
+}
+function options(target,batch,available){
+  const turns=target===15?[15,13,11,9,7,5,3,1]:[13,11,9,7,5,3,1];
+  const turn=turns[batch%turns.length];
+  // Revisit other rosters on T13 instead of spending every round on the leaders.
+  if(target===13&&batch%4===3){
+    const offset=available?(3*Math.floor(batch/4))%available:0;
+    return ['--turn',turn,'--groups',3,'--offset',offset];
+  }
+  return ['--turn',turn];
+}
+async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=target===15?16:8,batches}){
+  const {db,m}=ctx;
+  if(cmd==='loop-status')return status(ctx);
+  check(!ctx.frozen&&ctx.dir===active&&m.engine==='water-v1','只支援現行水王');
+  check(target===13||target===15,'請指定 --target 13 或 15');
+  if(cmd==='loop-stop'){
+    if(list(db).some(r=>r.target===target&&r.running))
+      db.prepare('UPDATE search_loop SET stop=1 WHERE target=?').run(target);
+    return status(ctx);
+  }
+  check(workers>=1&&workers<=24&&budget>=16&&budget<=2000000,'workers 1～24，budget 16～2000000');
+  check(batches===undefined||batches>0,'batches 須大於零，持續搜尋請省略');
+  db.exec('CREATE TABLE IF NOT EXISTS search_loop(target INTEGER PRIMARY KEY,pid INTEGER,stop INTEGER,updated INTEGER,info TEXT)');
+  const info={workers,budget,batches:0,proposals:0,computed:0,verified:0,busyRetries:0,started:Date.now(),state:'starting'};
+  const current=()=>standings(ctx).current;
+  const baseline=target===15?Math.max(m.benchmark.total,current()?.total??0):m.event.boss.hp-1;
+  info.baseline=baseline;
+  transaction(db,()=>{
+    check(!list(db).some(r=>r.target===target&&r.running),'該目標已有持續搜尋');
+    db.prepare('INSERT OR REPLACE INTO search_loop VALUES(?,?,0,unixepoch(),?)').run(target,process.pid,json(info));
+  });
+  const save=db.prepare('UPDATE search_loop SET updated=unixepoch(),info=? WHERE target=? AND pid=?');
+  const paused=db.prepare('SELECT stop FROM search_loop WHERE target=? AND pid=?');
+  let available=0,retries=0;
+  try{
+    for(;;){
+      const stop=stopReason(current(),target,baseline);
+      if(stop){info.state=stop;break}
+      if(paused.get(target,process.pid)?.stop!==0){info.state='stopped';break}
+      if(info.batches===batches){info.state='complete';break}
+      const disk=fs.statfsSync(ctx.folder);
+      if(disk.bavail*disk.bsize<8*1024**3){
+        info.state='waiting-for-space';
+        save.run(json(info),target,process.pid);
+        await delay(30000);
+        continue;
+      }
+      const extra=options(target,info.batches,available);
+      info.state='searching';
+      info.turn=extra[1];
+      info.batchStarted=Date.now();
+      save.run(json(info),target,process.pid);
+      const args=['hunt','--season',m.id,'--target',target,'--budget',budget,'--workers',workers,...extra];
+      const r=spawnSync(process.execPath,[require.resolve('../tide.cjs'),...args.map(String)],{encoding:'utf8',windowsHide:true});
+      if(r.error)throw r.error;
+      if(r.status!==0){
+        if(stopReason(current(),target,baseline))continue;
+        if(/SQLITE_BUSY|database is locked/i.test(r.stderr)){
+          info.busyRetries++;
+          info.state='retrying';
+          save.run(json(info),target,process.pid);
+          await delay(Math.min(30000,1000*2**Math.min(5,retries++)));
+          continue;
+        }
+        if(extra.includes('--groups')&&r.stderr.includes('此範圍無符合條件')&&available){
+          available=0;
+          continue;
+        }
+        throw Error(r.stderr.trim().slice(0,240)||'搜尋程序異常退出 '+r.status);
+      }
+      retries=0;
+      const z=JSON.parse(r.stdout);
+      if(z.available)available=z.available;
+      info.batches++;
+      info.proposals+=z.computed+z.duplicates+z.hits+z.blocked;
+      info.computed+=z.computed;
+      info.verified+=z.verified;
+      info.last={turn:info.turn,elapsedMs:Date.now()-info.batchStarted,workers:z.workers,db:z.db,
+        best:z.best,over:z.over,gap:z.gap,verified:z.verified,record:z.record};
+    }
+  }catch(e){
+    info.state='error';info.error=e.message.slice(0,240);throw e;
+  }finally{
+    db.prepare('UPDATE search_loop SET pid=NULL,stop=0,updated=unixepoch(),info=? WHERE target=? AND pid=?')
+      .run(json(info),target,process.pid);
+  }
+  return {season:m.id,target,...info,current:current()};
+}
+module.exports={control,list,stopReason};

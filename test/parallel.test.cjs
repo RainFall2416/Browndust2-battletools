@@ -1,0 +1,59 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {execFile,execFileSync}=require('node:child_process');
+const {promisify}=require('node:util');
+const {stopReason}=require('../tools/ai/loop.cjs');
+
+test('long searches respect the earliest kill and a strictly higher overkill',()=>{
+  assert.equal(stopReason(null,13,100),undefined);
+  assert.equal(stopReason({turn:15,total:100},15,100),undefined);
+  assert.equal(stopReason({turn:15,total:101},15,100),'goal');
+  assert.equal(stopReason({turn:15,total:101},13,100),undefined);
+  assert.equal(stopReason({turn:13,total:50},15,100),'shorter');
+  assert.equal(stopReason({turn:13,total:50},13,100),'goal');
+  assert.equal(stopReason({turn:11,total:50},13,100),'shorter');
+});
+test('two independent CLI controllers share a single boss and finish without pending batches',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tide-dual-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}));
+  const root=path.resolve(__dirname,'..');
+  for(const sub of ['data/catalog','seasons/current'])
+    fs.cpSync(path.join(root,sub),path.join(dir,sub),{recursive:true});
+  const opts={cwd:root,windowsHide:true,encoding:'utf8',env:{...process.env,TIDE_STATE:path.join(dir,'state'),TIDE_DATA_ROOT:dir}};
+  const args=s=>['tools/tide.cjs',...s.split(' ')];
+  const cli=s=>JSON.parse(execFileSync(process.execPath,args(s),{...opts,stdio:'pipe'}));
+  const run=async s=>JSON.parse((await promisify(execFile)(process.execPath,args(s),opts)).stdout);
+  assert.deepEqual(cli('loop-status').loops,[]);
+  const results=await Promise.all([15,13].map(target=>run('loop --target '+target+' --workers 2 --budget 8192 --batches 1')));
+  for(const r of results){
+    assert.equal(r.state,'complete');
+    assert.equal(r.batches,1);
+    assert.equal(r.proposals,8192);
+    assert.equal(r.busyRetries,0);
+    assert(r.last.db.locks>0);
+  }
+  const status=cli('loop-status');
+  assert.equal(status.loops.length,2);
+  assert(!status.loops.some(s=>s.running));
+  assert.equal(status.expired+status.jobs+status.pending,0);
+  const history=cmd=>JSON.parse(execFileSync(process.execPath,['tools/history.cjs',cmd],{...opts,stdio:'pipe'}));
+  const log=path.join(dir,'Tide-Failures.html');
+  if(!results.some(r=>r.verified))history('build');
+  assert.equal(history('check')['Tide-Failures.html'],fs.statSync(log).size);
+  fs.writeFileSync(log,fs.readFileSync(log,'utf8').replaceAll('\n','\r\n'));
+  history('check');
+  fs.appendFileSync(log,'x');
+  assert.throws(()=>history('check'),/Rebuild Tide-Failures/);
+  const {DatabaseSync}=require('node:sqlite');
+  const db=new DatabaseSync(path.join(dir,'state/current/water-001/boss.sqlite'));
+  try{
+    assert.equal(db.prepare('PRAGMA quick_check').get().quick_check,'ok');
+    assert.equal(db.prepare('SELECT count(*) n FROM plan WHERE num=0').get().n,results.reduce((n,r)=>n+r.verified,0));
+    db.prepare('UPDATE search_loop SET pid=? WHERE target=13').run(process.pid);
+    assert.throws(()=>cli('loop --target 13 --budget 200 --batches 1'),/已有持續搜尋/);
+    assert(cli('loop-stop --target 13').loops.find(l=>l.target===13).stopping);
+    assert(!cli('loop-status').loops.find(l=>l.target===15).stopping);
+  }finally{db.close()}
+});

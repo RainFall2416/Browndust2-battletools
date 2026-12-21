@@ -91,6 +91,7 @@ function activate(id){
     check(next.dir!==active&&(!dest||!fs.existsSync(dest))&&!fs.existsSync(current),'期別相同或本機目錄已存在');
     for(const ctx of [next,prev].filter(Boolean)){
       check(!ctx.db.prepare('SELECT 1 FROM job WHERE owner IS NOT NULL AND expires>=unixepoch()').get(),'仍有運算中工作');
+      check(!require('./loop.cjs').list(ctx.db).some(r=>r.running),'請先停止持續搜尋，等該批完成後再換季');
       for(const dir of [ctx.folder,ctx.dir])check(fs.realpathSync(dir)===dir&&!fs.lstatSync(dir).isSymbolicLink(),'請使用專案內的實體期別目錄');
       if(!ctx.frozen){
         check(!ctx.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy,'仍有連線使用首領庫');

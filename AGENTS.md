@@ -14,6 +14,22 @@
 
 主輸出武器、毒蛇之手、手部 24，甲與頭 23。次輸出五件 23，飾品用毒蛇之手。純輔助魔獸裝另計。只在極長時間無法縮短 T 且使用者明確授權本期時才可升裝，不能以耗時或試算量自動解鎖。water-001 已獲准挑戰 T13，換季不延續。同 T 刷溢傷一律保持原等級，優先用該次破紀錄的 R 號續搜。舊 R16 僅有面板，不能拿對照配裝當原裝。
 
+## 兩個聊天室持續測試
+
+使用者要求跑到達標時，每個聊天室只負責一個目標。先查 `node tools/tide.cjs loop-status`。同目標已 running 時直接追蹤。未啟動才在專案根目錄用 PowerShell 啟動對應的 **一條** 指令。不要指定 batches，不需要逐批讓 AI 再下命令。
+
+```powershell
+Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 15 --workers 16 --budget 300000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
+Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --workers 8 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
+```
+
+- 重查 loop-status 確認 running、pid、batches、last、busyRetries。jobs 和 pending 是當下進行中的工作，不能直接當故障。排查時看 expired、控制程序是否存活與進度是否持續增加。
+- T15 固定裝備分數，超過啟動時的有效基準或出現較短擊殺就停。T13 在 T13 或更早擊殺後停。先達成 T15 不影響 T13。用 history success、verify 核對實際紀錄。
+- 每個聊天室負責監控自己的目標，也負責在搜尋停滯時調整策略。接手時先查已完成批次與全期最佳，沿用現有進度。低頻對照同條件最佳、實算增量、已驗證新軸與重複情況。換組後的 last.gap 只反映該組，verified 增加不等於全期紀錄進步。
+- 同條件連續兩批沒有進步時檢查是否已轉向。若長期卡住，先分析不同有效軸的逐輪優勢，依下方規範更換種子、隊伍、ET、回合或組合片段，記下假設與結果。另開試驗前先用 loop-stop 讓自己的目標寫完該批並確認已停，保留另一線運算，遵守各自的執行緒上限和原配裝限制。試驗後未達停止條件就恢復本線。
+- 使用者也允許在確認無其他非重複可能性時停止。必須能列出允許的搜尋範圍、已覆蓋的選項，以及完整枚舉或可驗證的排除依據。單批全重複、隨機搜尋長期沒有改善或單一隊伍用盡都不足以證明。停止時記錄依據及有效最佳重播號碼。無法證明就繼續找新方向。
+- 收到暫停要求用 `node tools/tide.cjs loop-stop --target 15` 或 `--target 13`，該批寫完後自動停。換季前先停兩邊。重新啟動不清除已測指紋。其他操作見 [README](README.md)。
+
 ## 指定水王 T15 刷溢傷
 
 使用者指定 T15 且 status.current 尚未出現更短擊殺時，用 `node tools/tide.cjs hunt --target 15 --turn 15 --budget 300000 --workers 4`。先鎖現行同條件最高軸的裝備等級，只從同等級起點取片段。可加 `--seeds F501,F1052`，只在本期且仍有效時使用。既有的 T13 升裝授權不得拿來刷 T15。over 是該批最佳實際溢傷，gap 是嚴格超越開跑基準還差的傷害，gain 是對該組舊軸的進步。只把有新 R 號且 verify 通過的結果稱為刷新。改變 --turn 11、13 或 15 試探不同回合，省略 random 會開新亂數流。若已縮短到 T13 或更早，停止 T15。
@@ -57,4 +73,4 @@ node tools/history.cjs audit --id 批次ID
 
 每輪取一條新軸。重送自動換亂數流。只可稱「可查紀錄內未見」，私人指紋不隨 Git 移轉。以 records 的 R 號判斷新增紀錄，kills 也包含未刷新的擊殺。重播、種子提升、當期新高與達標分開說明。
 
-達標用 `node tools/history.cjs verify --id ID`。按需查 success、failures、export 或 `node tools/tide.cjs turn --id ID --turn 13`。僅回報條件、結果、ID、差額和驗證。查歷史只用首領庫，可加 `--season 期別`。不讀舊 JSON。換季先讀 [tide-add-boss](skills/tide-add-boss/SKILL.md)，本機封存與 HTML 不上傳。
+達標用 `node tools/history.cjs verify --id ID`。按需查 success、failures、export 或 `node tools/tide.cjs turn --id ID --turn 13`。僅回報條件、結果、ID、差額和驗證。失敗頁預設只展開高亮與最新 2,000 筆，求解器仍從全期有效資料選種和去重。查歷史只用首領庫，可加 `--season 期別`。不讀舊 JSON。換季先讀 [tide-add-boss](skills/tide-add-boss/SKILL.md)，本機封存與 HTML 不上傳。

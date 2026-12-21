@@ -26,14 +26,7 @@ const {dataRoot,transaction}=require('./ai/catalog.cjs');
 const {open,engine}=require('./ai/store.cjs');
 function snapshot(){
   const ctx=open();
-  try{
-    // WAL readers need a single snapshot across the serial map and the
-    // detail queries, including while an unrelated hunt is committing.
-    ctx.db.exec('BEGIN');
-    const view=library.snapshot(ctx);
-    ctx.db.exec('COMMIT');
-    return view;
-  }finally{ctx.db.close()}
+  try{return library.snapshot(ctx)}finally{ctx.db.close()}
 }
 function label(m){
   return m.event.boss.name.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -79,14 +72,13 @@ function buildHistory({m,records,parameters,highlights,board,reference}=snapshot
     .replace('<!--ARCHIVE_CODE-->', () => '<script>' + code + '</script>')
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->');
 }
-function buildFailures({m,failures,board}) {
+function* buildFailures({m,failures,board}) {
   const code = [...require('./build.cjs').core,'history/finish.js','history/sheet.js','history/failures.js'].map(name=>offlineCode(name,m)).join('\n;\n');
-  const payload = JSON.stringify(failures).replaceAll('<','\\u003c');
   if (/<\/script\b/i.test(code)) throw Error('Unexpected closing tag in source');
   const html=read('history/failures.html');
   const best=board.current;
   const stats=path.join(dataRoot,'seasons/current/stats.html');
-  return html.replace('<body>',()=>'<body data-season="'+m.id+'">').replace('<!--STATS-->',()=>fs.existsSync(stats)?read(stats).trim():'')
+  const template=html.replace('<body>',()=>'<body data-season="'+m.id+'">').replace('<!--STATS-->',()=>fs.existsSync(stats)?read(stats).trim():'')
     .replace(/<p>這裡收錄完整執行.*?<\/p>/,s=>m.engine==='fixed-v1'?
       '<p>固定劇本 · T'+m.target+' 我方回合結束前擊殺'+(m.benchmark.ref==='kill'?'':'並超過 '+m.benchmark.total+' 傷害')+'。末輪不計敵方回合末傷害。</p>':s)
     .replace(/<p>純輔助的魔獸裝.*?<\/p>/,s=>m.engine==='fixed-v1'?'<p>全程採用建檔時核對的裝備等級。</p>':
@@ -97,30 +89,72 @@ function buildFailures({m,failures,board}) {
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->')
     .replace('/*CSS*/', () => read('history/archive.css'))
     .replace("'__HASH__'", () => "'sha256-"+createHash('sha256').update(code).digest('base64')+"'" )
-    .replace('__DATA__', () => payload)
     .replace('/*JS*/', () => code);
+  const parts=template.split('__DATA__');
+  if(parts.length!==2)throw Error('Expected one failure log placeholder');
+  const {scope,blocks,initial}=require('./ai/failure-window.cjs').windowFor(failures);
+  const [head,tail]=parts[0].split('<!--WINDOW-->');
+  if(tail===undefined)throw Error('Expected failure log window');
+  yield head+'<script id="scope" type="application/json">'+JSON.stringify(scope).replaceAll('<','\\u003c')+'</script>';
+  for(const {first,last,targets,payload} of blocks)
+    yield '<script type="application/octet-stream" class="older" data-first="'+first+'" data-last="'+last+'" data-targets="'+targets+'">'+payload+'</script>';
+  let chunk=tail+'[',sep='';
+  for(const entry of initial){
+    chunk+=sep+JSON.stringify(entry).replaceAll('<','\\u003c');
+    sep=',';
+    if(chunk.length>=262144){yield chunk;chunk=''}
+  }
+  yield chunk+']'+parts[1];
+}
+// Match the original newline-tolerant check without loading a large HTML file.
+function pageHash(file){
+  const hash=createHash('sha256'),fd=fs.openSync(file,'r'),buffer=Buffer.allocUnsafe(262144);
+  try{
+    let n,cr=false;
+    while((n=fs.readSync(fd,buffer))>0){
+      const start=cr&&buffer[0]===10?1:0;
+      cr=buffer[n-1]===13;
+      // Keep UTF-8 bytes intact even when a character crosses a chunk boundary.
+      hash.update(buffer.toString('latin1',start,n).replace(/\r\n?/g,'\n'),'latin1');
+    }
+    return hash.digest('hex');
+  }finally{fs.closeSync(fd)}
 }
 function pages(check){
-  const ctx=open(undefined,true);
+  const ctx=open(undefined,true),{db}=ctx,files=[];
   try{
     engine(ctx);
-    // Publish both HTML snapshots from the same committed set of replay IDs.
-    return transaction(ctx.db,()=>{
-      const view=library.snapshot(ctx),result={};
-      for(const [file,build] of [['Tide-History.html',buildHistory],['Tide-Failures.html',buildFailures]]){
-        const data=build(view), dest=path.join(dataRoot,file);
-        if(check){
-          if(read(dest)!==data)throw Error('Rebuild '+file+' with node tools/history.cjs build');
-        }else{
-          const tmp=dest+'.'+process.pid+'.tmp';
-          fs.writeFileSync(tmp,data);
-          fs.renameSync(tmp,dest);
+    // Two CLIs may finish in the opposite order. Never let a slower builder
+    // overwrite an already published, newer pair of pages.
+    let ticket;
+    if(!check){
+      db.exec('CREATE TABLE IF NOT EXISTS page_generation(id INTEGER PRIMARY KEY,issued INTEGER,published INTEGER)');
+      ticket=db.prepare('INSERT INTO page_generation VALUES(1,1,0) ON CONFLICT(id) DO UPDATE SET issued=issued+1 RETURNING issued').get().issued;
+    }
+    const view=library.snapshot(ctx,{stream:true}),result={};
+    for(const [file,chunks] of [['Tide-History.html',[buildHistory(view)]],['Tide-Failures.html',buildFailures(view)]]){
+      const dest=path.join(dataRoot,file),tmp=dest+'.'+process.pid+'.'+ticket+'.tmp';
+      const hash=check?createHash('sha256'):null,fd=check?null:fs.openSync(tmp,'wx');
+      if(!check)files.push({tmp,dest});
+      result[file]=0;
+      try{
+        for(const data of chunks){
+          result[file]+=Buffer.byteLength(data);
+          if(check)hash.update(data);
+          else fs.writeFileSync(fd,data);
         }
-        result[file]=Buffer.byteLength(data);
-      }
-      return result;
+      }finally{if(!check)fs.closeSync(fd)}
+      if(check&&pageHash(dest)!==hash.digest('hex'))throw Error('Rebuild '+file+' with node tools/history.cjs build');
+    }
+    if(!check)transaction(db,()=>{
+      if(!db.prepare('UPDATE page_generation SET published=? WHERE id=1 AND published<?').run(ticket,ticket).changes)return;
+      for(const {tmp,dest} of files)fs.renameSync(tmp,dest);
     });
-  }finally{ctx.db.close()}
+    return result;
+  }finally{
+    db.close();
+    for(const {tmp} of files)fs.rmSync(tmp,{force:true});
+  }
 }
 module.exports = { pages, buildHistory, enginesForNode, readDeck };
 if (require.main === module) {

@@ -33,7 +33,7 @@ function expand(c,m){
     ...(c.data.profile?{profile:c.data.profile}:{}),...(!c.num?{id}:{})};
 }
 // UI labels describe the actual difference, including changes inherited from another plan.
-function forReader(db,c,lookup){
+function forReader(db,c,lookup,resolve=ref=>get(db,ref)){
   const id=lookup(c.id);
   check(id,'排軸缺少流水號');
   const short=ref=>lookup(ref)||(/^F\d+$/.test(ref)?ref:'來源軸');
@@ -41,7 +41,7 @@ function forReader(db,c,lookup){
   const meta={...c.meta,title:clean(c.meta.title),note:clean(c.meta.note)};
   const parents=meta.parents??[meta.parent??meta.seed].filter(Boolean);
   if(!c.num&&parents.length){
-    const a=get(db,parents[0]), turns=[], types=new Set(), captions=[];
+    const a=resolve(parents[0]), turns=[], types=new Set(), captions=[];
     const team=c.data.units.flatMap(([name],i)=>name!==a.data.units[i]?.[0]?[name]:[]);
     if(team.length)types.add('換人');
     for(const [j,[hero,pos,order,acts]] of c.data.turns.slice(0,c.kill?(c.kill+1)/2:c.data.turns.length).entries()){
@@ -69,45 +69,78 @@ function forReader(db,c,lookup){
   meta.note??='通過完整重播。';
   return {...c,id,meta};
 }
-function snapshot({db,m}){
-  const failures=[], highlights=[];
-  const rows=db.prepare('SELECT r.*,s.num AS serial FROM replay_results r JOIN replay_number s ON s.uid=r.id ORDER BY s.num').all();
-  check(rows.length===db.prepare('SELECT count(*) n FROM replay_results').get().n,'流水號對照不完整');
+// Copy only replay inputs and metadata in a short WAL read transaction.
+// Release its snapshot before decoding thousands of plans or rendering HTML.
+function capture({db,m}){
+  db.exec('BEGIN');
+  try{
+    const rows=db.prepare('SELECT r.*,s.num AS serial FROM replay_results r LEFT JOIN replay_number s ON s.uid=r.id ORDER BY s.num').all();
+    check(rows.every(r=>r.serial!=null),'流水號對照不完整');
+    const plans=db.prepare('SELECT * FROM plan').all();
+    const trials=db.prepare('SELECT record FROM trials_t13').all();
+    const board=require('./records.cjs').standings({db,m});
+    const old=deck(db);
+    const flags=db.prepare('SELECT uid,reason FROM replay_flag').all();
+    db.exec('COMMIT');
+    return {rows,plans,trials,board,old,flags};
+  }catch(e){db.exec('ROLLBACK');throw e}
+}
+function snapshot({db,m},{stream=false}={}){
+  const {rows,plans,trials,board,old,flags:rawFlags}=capture({db,m});
+  const highlights=[],inputs=new Map();
   const numbers=new Map(rows.map(r=>[r.id,r.recordNum?'R'+r.recordNum:'F'+r.serial]));
+  const aliases=new Map(rows.map(r=>['F'+r.serial,r.id]));
   const byInput=new Map(rows.map(r=>[r.exact,numbers.get(r.id)]));
-  // A challenge improvement has an X replay and a C leaderboard alias. Show it once.
-  for(const r of db.prepare("SELECT id,exact FROM plan WHERE num=0").iterate())
+  for(const r of rows)if(r.recordNum)aliases.set('R'+r.recordNum,r.id);
+  for(const r of plans){
+    inputs.set(r.id,r);
     if(!numbers.has(r.id))numbers.set(r.id,byInput.get(r.exact));
-  const board=require('./records.cjs').standings({db,m});
-  const old=deck(db);
-  const flags=new Map(db.prepare('SELECT uid,reason FROM replay_flag').all().map(f=>[f.uid,f.reason]));
+  }
+  for(const {record} of trials){
+    const c=JSON.parse(record);
+    inputs.set(c.id,{...c,meta:{damage:c.damage,seed:c.seed}});
+  }
+  function resolve(ref){
+    const r=inputs.get(ref)??inputs.get(aliases.get(ref));
+    check(r,'快照找不到排軸 '+ref);
+    return typeof r.data==='string'?{...r,meta:JSON.parse(r.meta),data:JSON.parse(r.data)}:r;
+  }
+  const flags=new Map(rawFlags.map(f=>[f.uid,f.reason]));
   old.records.forEach((r,i)=>{
     const key='R'+(i+1);
     if(flags.has(key)){r.invalid=true;r.reason=flags.get(key)}
   });
-  for(const r of rows){
-    const c=forReader(db,get(db,r.id),ref=>numbers.get(ref)), entry={...expand(c,m),id:c.id};
+  function expandRow(r){
+    const c=forReader(db,resolve(r.id),ref=>numbers.get(ref),resolve), entry={...expand(c,m),id:c.id};
     entry.invalid=!!r.invalid;
     if(r.invalid)entry.reason=r.reason;
-    if(r.recordNum){
-      highlights.push({...entry,won:!!r.won,previous:r.previous,over:r.total-m.event.boss.hp});
-    }else{
+    return entry;
+  }
+  for(const r of rows)if(r.recordNum){
+    highlights.push({...expandRow(r),won:!!r.won,previous:r.previous,over:r.total-m.event.boss.hp});
+  }
+  // The offline failure log grows continuously. Expand it one row at a time
+  // using only the in-memory snapshot, with no read transaction left open.
+  function* failures(){
+    for(const r of rows)if(!r.recordNum){
+      const entry=expandRow(r);
       const turn=r.kill||r.target;
       entry.longer=!!board.current&&turn>board.current.turn;
       const best=board.byTurn.find(b=>b.turn===turn);
       entry.needed=best?best.total+1:m.event.boss.hp;
-      failures.push(entry);
+      yield entry;
     }
   }
   // R16 stores panels only. F32 is the documented comparison, not the
   // original loadout. Keep it explicitly separate from the replay ledger.
   let reference;
-  const comparison=m.id==='water-001'&&failures.find(c=>c.id==='F32'&&!c.invalid);
-  if(comparison){
+  const source=m.id==='water-001'&&rows.find(r=>r.serial===32&&!r.recordNum&&!r.invalid);
+  if(source){
+    const comparison=expandRow(source);
     const B=require('../raid-search.cjs').T.battle;
     reference=require('../../history/sheet.js').gear(B,B.snapshot(comparison.p,comparison.p.rounds[0]));
   }
-  return {m,...old,board,failures,highlights,reference};
+  return {m,...old,board,failures:stream?failures():[...failures()],highlights,reference};
 }
 // Fixed F numbers are used by legacy search programs and the original regression fixtures.
 let fixed;
