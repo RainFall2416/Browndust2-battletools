@@ -7,7 +7,8 @@ const root = path.resolve(__dirname, '..');
 const {dataRoot}=require('./ai/catalog.cjs');
 const read = (name) => fs.readFileSync(path.join(name==='src/bookdata.js'?dataRoot:root, name), 'utf8').replace(/\r\n?/g, '\n');
 const hash = (text) => "'sha256-" + createHash('sha256').update(text).digest('base64') + "'";
-const core = ['src/bookdata.js', 'src/squad.js', 'src/battle.js', 'src/planner.js', 'src/names.js', 'src/teams.js', 'src/book.js', 'src/raid15.js','src/axis.js','src/sixteen.js'];
+const raidRules = ['src/raid-rules.js', 'src/raid-202612-water.js'];
+const core = ['src/bookdata.js', 'src/squad.js', 'src/battle.js', 'src/planner.js', 'src/names.js', 'src/teams.js', 'src/book.js', ...raidRules, 'src/raid15.js','src/axis.js','src/sixteen.js'];
 function build() {
   const css = read('planner.css');
   const code = [...core,'src/poster.js', 'src/editor.js']
@@ -18,7 +19,7 @@ function build() {
     .replace(/<a\s+href="(?:Tide-History|replay)\.html">[^<]+<\/a>/g, '')
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->')
     .replace(/<link\s+rel="stylesheet"\s+href="planner\.css"\s*\/?>/, () => '<style>' + css + '</style>')
-    .replace(/^[ \t]*<script defer src="src\/[a-z0-9]+\.js"><\/script>\n/gm, '')
+    .replace(/^[ \t]*<script defer src="src\/[a-z0-9-]+\.js"><\/script>\n/gm, '')
     .replace(
       "style-src 'self'; script-src 'self'",
       () => 'style-src ' + hash(css) + '; script-src ' + hash(code)
@@ -46,3 +47,4 @@ if (require.main === module) {
 }
 module.exports = build;
 module.exports.core = core;
+module.exports.raidRules = raidRules;

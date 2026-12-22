@@ -3,9 +3,30 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {root,active,home,archived,seasonDir,read,parse,hash,json,check,safe,catalog,database,transaction}=require('./catalog.cjs');
 const files=['season.json','representatives.json','loadouts.json','plans.jsonl'];
-const engineFiles=['battle','book','names','planner','squad','sixteen','teams','axis','raid15','raid13'].map(n=>'src/'+n+'.js')
+const engineFiles=['battle','book','names','planner','squad','sixteen','teams','axis','raid15','raid13','raid-rules','raid-202612-water'].map(n=>'src/'+n+'.js')
   .concat('src/runtime.cjs','tools/raid-search.cjs','tools/raid-review.cjs','history/data.js','history/core.js',
     ...fs.readdirSync(path.join(root,'history/models')).sort().map(n=>'history/models/'+n));
+// 7179873 -> extracted 202612 rules. Accept only the exact reviewed engine
+// pairs for existing inputs. New seasons always pin the complete new sources.
+const extractedRules=new Map([
+  // water-v1
+  ['b0a8b21d0044a7310ebbdcbccbd95311eba788ed748615a76c96db8f4e0fed94',
+   '69e566c306177a96a680f134a9646dcb039bd7ae8202eb26ae7f6d73de3d2f1f'],
+  // fixed-v1
+  ['a14e030d53df8b9b94b75bda797fe006854b5a33f9f7167107dce69091219602',
+   '68333000967b976cd7e1b4113a16c66ad5ec37e63bf93ce420fe2c7e5202508f'],
+  // single24
+  ['f15fc92839dcdd7eb7b8fa4970d67d1d3246ee30a4a89481302d34067711315c',
+   'a76c020c510003c4a7fd6ce7a4a65ba215bddbb406768809a289174ebb5db575'],
+  // ring24
+  ['f321a14c7fd02bbcaad70cd48f3474a5f87eda7d2c11f6fbcc14bbc6b6c75edb',
+   'ef5c15ea8b203d365a9b546d033c521dffd8ebb190e4aff95c6ca136588f4bac'],
+]);
+function matchesLock(actual,pinned){
+  if(extractedRules.has(pinned.engine)&&extractedRules.get(pinned.engine)===actual.engine)
+    actual={...actual,engine:pinned.engine};
+  return json(actual)===json(pinned);
+}
 function lock(dir,catalogHash){
   const {engine,refinement}=parse(path.join(dir,'season.json'));
   const modules=engine==='fixed-v1'?[...engineFiles,'tools/ai/fixed.cjs']:
@@ -112,7 +133,7 @@ function open(id,verify=false){
     check(!current()||current()===scope,'此首領庫已綁定其他版本，請建立新期別');
     if(!current()||!hasDeck()||verify){
       const cat=catalog(m.catalog);
-      try{check(json(lock(dir,cat.digest))===json(pinned),'資料或引擎與期別鎖定版本不符，請還原或建立新版')}
+      try{check(matchesLock(lock(dir,cat.digest),pinned),'資料或引擎與期別鎖定版本不符，請還原或建立新版')}
       finally{cat.db.close()}
       if(!frozen)transaction(db,()=>{
         if(!current())indexHistory(db,dir,scope,m);
@@ -195,4 +216,4 @@ function engine(ctx){
   }
   return ctx.adapter=e;
 }
-module.exports={open,engine,best,get,seed,insert,goal,lock,inputKey,exact,route,deck};
+module.exports={open,engine,best,get,seed,insert,goal,lock,matchesLock,inputKey,exact,route,deck};

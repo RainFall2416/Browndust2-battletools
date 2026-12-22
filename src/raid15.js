@@ -1,7 +1,12 @@
 'use strict';
-// Standalone numeric model. Inputs are skill parameters and a sequence of decisions.
+// 202612水會戰王（water-001 / water-v1）專屬腳本。當季繼續用於現行 T13、T15 搜尋與重播。
+// 換季後歸檔保留重播。新首領先核對通用模型適用性，否則另建當季專屬腳本。
 // The archive includes one single-ET route. Existing replay callers require two ETs.
 function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = false, { catalog = null, support = '', celia = false, levia = 0, olivier = 0, olstein = 0, wind4 = false, tyr = 0, yozakura = 0, yomi = 0, hikage = 0 } = {}) {
+  const { code, kind, stage, loc, parse, x, y, near, cross, diamond, diagonal, relocate, nextPlayerRound, down, baseHit } =
+    typeof TideRaidRules !== 'undefined' ? TideRaidRules : require('./raid-rules');
+  const { nextActor, clearOld, hazard, pose, mountainMask, partGuard, gauge, supportRange, createBoards } =
+    typeof TideWater202612 !== 'undefined' ? TideWater202612 : require('./raid-202612-water');
   const skills = catalog?.skills;
   const pressurePercent = 100 - (catalog?.boss.pressureHP ?? 50);
   const breakPercent = 100 - (catalog?.boss.breakHP ?? 30);
@@ -179,15 +184,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
     sp[k] = skills[k][0].SP;
     cd[k] = skills[k][0].CD;
   }
-  const diamond = (p, q) =>
-    Math.abs((p % 5) - (q % 5)) + Math.abs(Math.floor(p / 5) - Math.floor(q / 5)) <= 3;
-  const nextActor = (seq, j) => seq[(j + 1) % 8];
-  // Only a transformed Moon can legally be cast while its original timer is still running.
-  function clearOld(ready, plan, i, t) {
-    const retained = kind(plan[i + 7]) === 18 && ready[18] > t ? ready[18] : 0;
-    ready.fill(0);
-    ready[18] = retained;
-  }
   const innBonus = (b) => skills ? skills[6][b].VALUE2 / 100 : 2 + 0.4 * Math.min(2, b);
   const recoverAt = (t, k, b, full) =>
     skills?.[k]?.[b] ? t + skills[k][b].CD + 1 :
@@ -205,51 +201,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             ? 2
             : lookup[name[k]]?.爆发上限 || 0;
   }
-  const code = (k, b = 0) => 4 * k + b,
-    kind = (x) => x >> 2,
-    stage = (x) => x & 3;
-  const loc = (i) => 'ABCDE'[(i / 5) | 0] + ((i % 5) + 1),
-    parse = (s) => 'ABCDE'.indexOf(s[0]) * 5 + Number(s[1]) - 1,
-    y = (i) => Math.floor(i / 5),
-    x = (i) => i % 5;
-  const near = (a, b) => Math.abs(x(a) - x(b)) <= 1 && Math.abs(y(a) - y(b)) <= 1;
-  const cross = (a, b) =>
-    (x(a) === x(b) || y(a) === y(b)) && Math.abs(x(a) - x(b)) + Math.abs(y(a) - y(b)) <= 3;
-  const hazard = (t, p, skill = '') =>
-    skill === 'C1' ||
-    (t === 3
-      ? (y(p) + x(p)) % 2 === 0
-      : t === 7
-        ? Math.abs(y(p) - 2) <= 1
-        : x(p) < 5 - Math.abs(y(p) - 2));
-  const pose = (t) =>
-    t === 3 ? '与深海的契约' : t === 7 ? '山脉斩' : t >= 19 ? '大陆沉降' : '大地支配者';
-  // Snapshot active damage-over-time effects on each boss part when B2 resolves.
-  function mountainMask(bleed, end, blood, when = 8) {
-    let mask = 0;
-    for (let z = 0; z < bleed.length; z++)
-      if ((bleed[z] > 0 && end[z] > when) || blood[z] > when) mask |= 1 << z;
-    return mask;
-  }
-  function partGuard(z, t, mask, global = 1) {
-    return mask & (1 << z) && t >= 8 && t < 28 ? Math.min(0.1, global) : global;
-  }
-  // User-provided coefficients. Loss is in percentage points, computed before the first allied action.
-  function gauge(links, loss) {
-    let damage = Math.min(100, Math.max(0, loss)) * 75,
-      raw = links + damage;
-    return {
-      links,
-      loss,
-      damage,
-      raw,
-      value: Math.min(1000, raw),
-      ready: raw >= 1000,
-      need: Math.max(0, 1000 - raw),
-      needHP: Math.max(0, (1000 - links) / 75),
-    };
-  }
-  const nextPlayerRound = (t) => t + (t % 2 ? 2 : 1);
   // Check the HP threshold only at the opening of an allied round. Order C1 -> C2 or C4.
   function booking(t, half, pressure, closed, sum, hp) {
     if (!half || closed || t < nextPlayerRound(half)) return '';
@@ -313,53 +264,7 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         ? skip[y(p)]
         : patterns[k][y(p)];
   // A placement is produced by geometric constraints. No input formation is used.
-  const boards = [],
-    boardIds = new Map();
-  const diagonal = (a, b) => Math.abs(x(a) - x(b)) === 1 && Math.abs(y(a) - y(b)) === 1;
-  function supportRange(k, origin) {
-    let list = [];
-    for (let i = 0; i < 25; i++)
-      if (
-        k === 7
-          ? cross(origin, i)
-          : k === 21
-            ? diamond(origin, i)
-            : k === 20
-              ? true
-              : k === 14
-                ? origin === i || diagonal(origin, i)
-                : k >= 1 && k <= 3 && near(origin, i)
-      )
-        list.push(i);
-    return list;
-  }
-  function layout(p) {
-    const key = p.join(',');
-    if (boardIds.has(key)) return boardIds.get(key);
-    if (
-      p.length !== 8 ||
-      new Set(p).size !== 8 ||
-      p.some((v) => !Number.isInteger(v) || v < 0 || v >= 25)
-    )
-      throw Error('bad board');
-    let covered = 0,
-      amplified = 0;
-    for (let n = 0; n < 8; n++) {
-      if (near(p[0], p[n])) covered |= 1 << n;
-      if (n === 5 || diagonal(p[5], p[n])) amplified |= 1 << n;
-    }
-    const i = boards.length;
-    boardIds.set(key, i);
-    boards.push({ p, key, covered, amplified });
-    return i;
-  }
-  function relocate(p, who, q) {
-    const a = p.slice(),
-      other = p.indexOf(q);
-    if (other >= 0) a[other] = p[who];
-    a[who] = q;
-    return a;
-  }
+  const { boards, layout } = createBoards();
   function addET(stacks, expires, t, mask, limit) {
     for (let a = 0; a < stacks.length; a++) {
       if (expires[a] <= t) {
@@ -590,13 +495,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
       hp = [nmax, fmax],
       maxhp = hp.slice(),
       raw = [(1 - o.ndef / 100) * 0.5, (1 - o.fdef / 100) * 0.5];
-    // Each stage truncates independently. The small epsilon corrects binary representation at integral boundaries.
-    const down = (v) => Math.floor(v + 1e-7);
-    function baseHit(magic, coefficient, prop, bonus, probability) {
-      const raw = down(down(magic) * coefficient),
-        crit = down(down(raw * (1 + bonus)) * (1 + prop));
-      return probability >= 1 ? crit : crit * probability + down(raw * (1 + prop)) * (1 - probability);
-    }
     const rolls = o.replay?.rolls;
     // Force the hit outcome only. The actual rate still determines excess-rate critical damage.
     const roll = o.allCrit ? () => 1 : (t, k, n, probability) => rolls?.[t]?.[k]?.[n] ?? probability;

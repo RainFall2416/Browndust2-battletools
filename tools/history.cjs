@@ -38,6 +38,7 @@ function offlineCode(name,m){
 }
 function buildHistory({m,records,parameters,highlights,board,reference}=snapshot()) {
   // Wrap each distinct archived CommonJS module once. Normalize LF before computing the inline hash.
+  const {core,raidRules}=require('./build.cjs');
   const paths = [...new Set(Object.values(sources))];
   const init = paths
     .map(
@@ -54,11 +55,12 @@ function buildHistory({m,records,parameters,highlights,board,reference}=snapshot
     .join(',');
   const code = [
     "'use strict';",
+    ...raidRules.map(read),
     init,
     'const engines={' + map + '};',
     'engines.solo=(data,slot,expanded)=>engines.T15(data,slot,expanded,true);',
     read('history/data.js'),read('history/core.js'),
-    ...(highlights.length?require('./build.cjs').core:['src/battle.js','src/planner.js','src/names.js','src/teams.js'])
+    ...(highlights.length?core.filter(p=>!raidRules.includes(p)):['src/battle.js','src/planner.js','src/names.js','src/teams.js'])
        .map(name=>offlineCode(name,m)),
     read('history/finish.js'),read('history/sheet.js'),read('history/archive.js'),
   ].join('\n;\n');

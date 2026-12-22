@@ -71,7 +71,18 @@ test('late routes distinguish a T13 deficit from the T15 kills', () => {
 test('offline history bundles its sources and permits its exact inline script', () => {
   const html = buildHistory();
   const script = html.match(/<script>([\s\S]+?)<\/script>/)[1];
-  new (require('node:vm').Script)(script);
+  const vm=require('node:vm');
+  new vm.Script(script);
+  // Run the actual browser bundle without Node's require or the history UI.
+  const end=script.indexOf('engines.solo=');
+  assert(end>0);
+  const bundled=vm.runInNewContext(script.slice(0,script.indexOf('\n',end))+'\nengines');
+  const offline=require('../history/core.js')(bundled,tables);
+  for(const r of records){
+    const result=offline.recalc(r.engine,r.o,r.rows);
+    assert(offline.match(result,r.rows));
+    assert.equal(result.total,r.total);
+  }
   const sha = createHash('sha256').update(script).digest('base64');
   assert(html.includes("script-src 'sha256-" + sha + "'"));
   assert(html.includes('MIT License'));

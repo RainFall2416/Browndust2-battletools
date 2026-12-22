@@ -13,23 +13,23 @@
 - 監看本線先用 `loop-status --target 13 --brief`（或 15），下次加 `--since 上次cursor`。unchanged 就不展開。next 是建議，monitor 讓本機續算，stopped 先查停機原因，inspect 看完整錯誤。不要為讀摘要喚起第二個搜尋。只在需要查 PID、各策略統計、配裝或異常時移除 `--brief`。
 - 短測先用 `hunt --target 13 --budget 12000 --brief`。best 對應 batchGap，gap 與 improved 以相同條件的全期最佳為準。verified 是通過重播的局部改善次數。T15 gap 以嚴格超越原紀錄為準。預設自動分配，測單一假設才加 `--phase local`、`splice`、`burst` 或 `range`，分別偏重微調、拼接、爆發轉移、廣域變異。phase 控制搜尋模式，仍有共用的起始片段與擾動。
 - 需要推演時先用 `cause --brief --id 本期有效編號`。up 是可能改善的改動，risk 是更動後損失大的操作，trade 是換取餘 SP 的代價，blocked 是常見失敗原因。缺欄表示沒有對應樣本。保留 risk，先試 up，再評估 trade。若 next 提示 constraint、explore、mix，先看原因與候選編號，依下表調整。實驗前先按下方規範停本線。
-- water-v1 的 T13 與 T15 快算共用水王 `src/raid15.js`，`src/raid13.js` 用於舊短軸重播。兩者都在版本鎖內。新首領依建檔技能選引擎，不直接改寫舊模型。
+- **202612水會戰王**（`water-001`）當季繼續用 `water-v1`。T13 與 T15 共用 `src/raid15.js` 快算，`src/raid13.js` 負責舊短軸重播。換季將兩支與 `src/raid-202612-water.js` 視為歸檔版本，保持重播入口可用。先驗證 `src/raid-rules.js` 中可沿用的共用規則與現有模型。若無適用模型，另建當季專屬引擎，勿覆寫舊腳本。
 
 ## 先選一條指令
 
-當期水王預設 T13、雙 ET、全致命。可加 `--target 15` 或 `--et 1`。下列 ID 僅示範 water-001，換季用本期有效 ID。前四條省略 `--id` 自動選種，細節見 [戰術分析](README.md#戰術分析)。
+當期 202612水會戰王預設 T13、雙 ET、全致命。可加 `--target 15` 或 `--et 1`。下列 ID 僅示範 water-001，換季用本期有效 ID。前四條省略 `--id` 自動選種，細節見 [戰術分析](README.md#戰術分析)。
 
 | 目的 | 指令 | 只看這些 |
 |---|---|---|
 | 哪個決策影響最大 | `cause --limit 2` | 單項改動後減原軸：net 總差、now 當輪、later 後續、peak 最大差異輪；blocked 是不可行原因。唯讀。可限 `--id F680 --turn 11 --slot 8 --kind skill` |
 | 戰前效果是否必要 | `constraint --id F501` | 唯讀，固定原軸。看 best、required、trigger（逐人門檻）、payment（減費來源）、blocked。可加 `--turn 15 --start 23 --protect 3` 限開場 SP 下限、該輪前第 3 格免遭水壓驅散；reverse 也可用 |
 | 指定回合要達到什麼 | `reverse --turn 11 --damage 38000000000 --sp 10` | 從目標往前調整，從 T1 重播。damage 我方結算累計、round 當輪我方傷害、sp 預付後餘額、links 當輪連鎖，皆為下限。省略 damage 預設擊殺或刷新 T15，只求資源用 `--damage 0`。看 met、missing、edits、id |
-| 換人、找有潛力的組合 | `explore --slots 4,5 --limit 3` | 水王同條件跨隊重組，每組同預算。看 core、id、peak（相對原軸最佳輪與差值）、focus（指定輪傷害差、餘 SP、連鎖）、life 最低血量百分比。加 `--turn 11` 或 `--offset 3`。unseen 限當期選種池 |
+| 換人、找有潛力的組合 | `explore --slots 4,5 --limit 3` | 202612水會戰王同條件跨隊重組，每組同預算。看 core、id、peak（相對原軸最佳輪與差值）、focus（指定輪傷害差、餘 SP、連鎖）、life 最低血量百分比。加 `--turn 11` 或 `--offset 3`。unseen 限當期選種池 |
 | 大批搜尋 | `hunt --budget 300000` | 看 trend、best、gap、record。可加 `--seeds F680,F1002`（最多 8 條）或 T13 `--groups 3 --offset 0` 分未擊殺隊。`--turn 11` 偏重特定輪 |
 | 已有組合假設 | `mix --seeds F680,F1002 --take "1:position+order,11:skills"` | A 取 B 欄位，支援 `1-5:all`、`13:hero`、`team:4+5`、`|` 多組。省略 take 自動測；加 `--budget 2500` 續搜。需要差異才用 compare |
 | 累計深搜／嚴格新軸 | `solve --seeds A,B --mode auto --workers 2 --budget 10000` 或 `challenge --target 13 --rounds 30 --budget 2500` | solve 增加每軸上限續跑。challenge 每輪一條，`node tools/history.cjs audit --id 批次ID`；只稱可查紀錄內未見，私人指紋不隨 Git 移轉 |
 
-水王 `hunt`、`solve --mode auto`、`reverse`、`explore` 自動比較已建模的戰前開關（目前僅魔法革新者自身防護罩），改動見 effects。無須逐組問 AI。required 只對固定排軸與目標成立；未達標才換動作、陣容或核對機制。
+202612水會戰王 `hunt`、`solve --mode auto`、`reverse`、`explore` 自動比較已建模的戰前開關（目前僅魔法革新者自身防護罩），改動見 effects。無須逐組問 AI。required 只對固定排軸與目標成立；未達標才換動作、陣容或核對機制。
 
 ## 記錄與配裝
 
@@ -54,4 +54,4 @@ Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.
 
 要比較版本才跑 `node tools/benchmark.cjs --brief`，預設單執行緒、T13 與 T15 各四批，每批 12,000 提案。僅適用當期 water-001。詳細口徑見 [搜尋基準](docs/search-benchmark.md)。勿將抽樣改善當成破紀錄。
 
-固定單體無弱點、無屬性新王可用 `boss-team --id 新ID --file private/boss-script.json --budget 12`，只給本期模型，省略 team、seeds。依 next 加 `--from P號`，核對 comparison、配裝及實測，boss-probe 通過才鎖隊。墨菲亞動態召喚、自毀、五屬輪替與無屬性多部位尚未支援，保留研究資料，不可當單體或沿用水王。封存與 HTML 不上傳。
+固定單體無弱點、無屬性新王可用 `boss-team --id 新ID --file private/boss-script.json --budget 12`，只給本期模型，省略 team、seeds。依 next 加 `--from P號`，核對 comparison、配裝及實測，boss-probe 通過才鎖隊。墨菲亞動態召喚、自毀、五屬輪替與無屬性多部位尚未支援，保留研究資料，不可當單體或沿用202612水會戰王。封存與 HTML 不上傳。
