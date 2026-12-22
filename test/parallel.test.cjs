@@ -38,6 +38,11 @@ test('two independent CLI controllers share a single boss and finish without pen
   assert.equal(status.loops.length,2);
   assert(!status.loops.some(s=>s.running));
   assert.equal(status.expired+status.jobs+status.pending,0);
+  const resumed=cli('loop --target 15 --workers 2 --budget 1024 --batches 2');
+  assert.equal(resumed.cycle,3);
+  assert.equal(resumed.last.turn,11);
+  assert(resumed.trend.best>=results.find(r=>r.target===15).trend.best);
+  if(resumed.trend.stale===3)assert.equal(resumed.trend.strategy,'splice');
   const history=cmd=>JSON.parse(execFileSync(process.execPath,['tools/history.cjs',cmd],{...opts,stdio:'pipe'}));
   const log=path.join(dir,'Tide-Failures.html');
   if(!results.some(r=>r.verified))history('build');
@@ -50,7 +55,7 @@ test('two independent CLI controllers share a single boss and finish without pen
   const db=new DatabaseSync(path.join(dir,'state/current/water-001/boss.sqlite'));
   try{
     assert.equal(db.prepare('PRAGMA quick_check').get().quick_check,'ok');
-    assert.equal(db.prepare('SELECT count(*) n FROM plan WHERE num=0').get().n,results.reduce((n,r)=>n+r.verified,0));
+    assert.equal(db.prepare('SELECT count(*) n FROM plan WHERE num=0').get().n,results.reduce((n,r)=>n+r.verified,resumed.verified));
     db.prepare('UPDATE search_loop SET pid=? WHERE target=13').run(process.pid);
     assert.throws(()=>cli('loop --target 13 --budget 200 --batches 1'),/已有持續搜尋/);
     assert(cli('loop-stop --target 13').loops.find(l=>l.target===13).stopping);

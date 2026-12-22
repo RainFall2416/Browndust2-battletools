@@ -35,9 +35,9 @@ function delta(value,since){
   const cursor=hash(value).slice(0,16);
   return cursor===since?{cursor,unchanged:true}:{cursor,...value};
 }
-function rebuild(file){
+function rebuild(file,command='build'){
   const {execFileSync}=require('node:child_process');
-  execFileSync(process.execPath,[require.resolve('./'+file+'.cjs'),'build'],{windowsHide:true,stdio:'pipe'});
+  return execFileSync(process.execPath,[require.resolve('./'+file+'.cjs'),command],{windowsHide:true,stdio:'pipe',encoding:'utf8'});
 }
 async function main(argv){
   const {cmd,o}=parse(argv);
@@ -134,9 +134,13 @@ async function main(argv){
     check(o.budget,'請用 --budget 指定每條種子的累計提案上限');
     return await require('./ai/solve.cjs').solve(ctx,{seeds,mode:o.mode||'auto',budget:o.budget,workers:o.workers??2,random:o.random??1});
   }finally{
-    const changed=refresh&&count()!==before;
+    const pending=refresh&&require('./ai/publish.cjs').pending(db);
+    const update=refresh&&(count()!==before||pending?.due<=Date.now()/1000);
     db.close();
-    if(changed)rebuild('history');
+    if(update){
+      const {deferred}=JSON.parse(rebuild('history','publish'));
+      if(deferred)console.warn('搜尋已入庫，歷史頁延後發布 '+deferred.file+' '+deferred.code);
+    }
   }
 }
 main(process.argv.slice(2)).then(value=>console.log(JSON.stringify(value))).catch(err=>{

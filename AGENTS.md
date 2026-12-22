@@ -24,15 +24,17 @@ Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.
 ```
 
 - 重查 loop-status 確認 running、pid、batches、last、busyRetries。jobs 和 pending 是當下進行中的工作，不能直接當故障。排查時看 expired、控制程序是否存活與進度是否持續增加。
+- `pageRetry` 為 null 表示沒有待重試的頁面。若出現檔名及 EPERM、EACCES 或 EBUSY，先以 `history.cjs success`、`history.cjs failures` 和 `verify --id` 核對首領庫。暫停重新整理 HTML，搜尋可繼續，勿重送同一批。解除占用後可用 `node tools/history.cjs build` 補發，再執行 `node tools/history.cjs check`。待寫重播看 pending，與頁面發布分開判讀。
 - T15 固定裝備分數，超過啟動時的有效基準或出現較短擊殺就停。T13 在 T13 或更早擊殺後停。先達成 T15 不影響 T13。用 history success、verify 核對實際紀錄。
 - 每個聊天室負責監控自己的目標，也負責在搜尋停滯時調整策略。接手時先查已完成批次與全期最佳，沿用現有進度。低頻對照同條件最佳、實算增量、已驗證新軸與重複情況。換組後的 last.gap 只反映該組，verified 增加不等於全期紀錄進步。
-- 同條件連續兩批沒有進步時檢查是否已轉向。若長期卡住，先分析不同有效軸的逐輪優勢，依下方規範更換種子、隊伍、ET、回合或組合片段，記下假設與結果。另開試驗前先用 loop-stop 讓自己的目標寫完該批並確認已停，保留另一線運算，遵守各自的執行緒上限和原配裝限制。試驗後未達停止條件就恢復本線。
+- 每次 `hunt` 回傳 trend，持續搜尋可查 `loop-status` 的各線 trend。best 是同條件的最高結算傷害，gap 是達標還差的傷害，stale 是連續未提升批數。即使分組或換種後 gain 大於零，只有超過全期同條件最佳才算 improved。分數相同和新增 F 號不重設停滯。
+- 連續兩批沒進步時，下一批自動從 local 轉為 splice（重組強項）、burst（轉移爆發）、range（擴大變動）輪替。strategy 指當批模式。暫停再啟動會保留回合和分組輪次，勿為歸零計數重啟。若長期卡住，先分析不同有效軸的逐輪優勢，依下方規範更換種子、隊伍、ET、回合或組合片段，記下假設與結果。另開試驗前先用 loop-stop 讓自己的目標寫完該批並確認已停，保留另一線運算，遵守各自的執行緒上限和原配裝限制。試驗後未達停止條件就恢復本線。
 - 使用者也允許在確認無其他非重複可能性時停止。必須能列出允許的搜尋範圍、已覆蓋的選項，以及完整枚舉或可驗證的排除依據。單批全重複、隨機搜尋長期沒有改善或單一隊伍用盡都不足以證明。停止時記錄依據及有效最佳重播號碼。無法證明就繼續找新方向。
 - 收到暫停要求用 `node tools/tide.cjs loop-stop --target 15` 或 `--target 13`，該批寫完後自動停。換季前先停兩邊。重新啟動不清除已測指紋。其他操作見 [README](README.md)。
 
 ## 指定水王 T15 刷溢傷
 
-使用者指定 T15 且 status.current 尚未出現更短擊殺時，用 `node tools/tide.cjs hunt --target 15 --turn 15 --budget 300000 --workers 4`。先鎖現行同條件最高軸的裝備等級，只從同等級起點取片段。可加 `--seeds F501,F1052`，只在本期且仍有效時使用。既有的 T13 升裝授權不得拿來刷 T15。over 是該批最佳實際溢傷，gap 是嚴格超越開跑基準還差的傷害，gain 是對該組舊軸的進步。只把有新 R 號且 verify 通過的結果稱為刷新。改變 --turn 11、13 或 15 試探不同回合，省略 random 會開新亂數流。若已縮短到 T13 或更早，停止 T15。
+使用者指定 T15 且 status.current 尚未出現更短擊殺時，用 `node tools/tide.cjs hunt --target 15 --turn 15 --budget 300000 --workers 4`。先鎖現行同條件最高軸的裝備等級，只從同等級起點取片段。可加 `--seeds F501,F1052`，只在本期且仍有效時使用。既有的 T13 升裝授權不得拿來刷 T15。T13、T15 都只計至我方末輪結束。T15 未擊殺時也須扣掉末輪敵方持續傷害。不要以原始模擬總和當戰績。over 是該批最佳實際溢傷，gap 是嚴格超越開跑基準還差的傷害，gain 是對該組舊軸的進步。只把有新 R 號且 verify 通過的結果稱為刷新。改變 --turn 11、13 或 15 試探不同回合，省略 random 會開新亂數流。若已縮短到 T13 或更早，停止 T15。
 
 ## 持續挑戰水王 T13
 

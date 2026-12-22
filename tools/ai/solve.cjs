@@ -126,7 +126,8 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
       const count=Math.min(chunkSize,budget-s.attempted), batch=new Map();
       const rates=s.arms.map(([n,good])=>(good+1)/(n+4));
       const exploit=rates.indexOf(Math.max(...rates));
-      const phase=policy&&adaptive.choosePhase(s,policy.offset);
+      const phase=policy&&(policy.prefer&&Math.floor(s.attempted/chunkSize)%2===0
+        ?policy.prefer:adaptive.choosePhase(s,policy.offset));
       // Keep exploring under-sampled donors, but prefer splices with a track
       // record of clearing the SP, survival, cooldown and gauge checks.
       const promising=pieces.filter((_,i)=>s.stats[i][0]<12||s.stats[i][1]*5>=s.stats[i][0]);
@@ -174,8 +175,14 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
         if(!z||z.invalid||z.debt||z.death||(!e.fixed&&z.openingGauge<1000&&!(z.kill&&z.kill<7))||(z.kill&&z.kill%2!==1))continue;
         if(!cache||hits===cache.stats.hits)s.screened++;
         if(source){s.graftValid++;s.stats[donor][1]++}
-        const score=screenScore(z,seed.target);
-        if(score>=s.best*0.98)s.arms[arm][1]++;
+        // For a surviving boss the unlogged T15 total is only an upper bound.
+        // Request the last enemy tick only for potential improvements, even
+        // on a state-cache hit. Logging the entire search would be expensive.
+        const bound=screenScore(z,seed.target);
+        if(bound>=s.best*0.98)s.arms[arm][1]++;
+        if(!better(z.kill,bound,s.bestKill,s.best))continue;
+        const score=!e.fixed&&seed.target===15&&!z.kill
+          ?screenScore(k.evaluate(x,true),seed.target):bound;
         if(!better(z.kill,score,s.bestKill,s.best))continue;
         const q=e.validateNew(k.restore(x));
         const v=e.T.simulate(q);

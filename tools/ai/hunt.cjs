@@ -25,17 +25,21 @@ function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
   }
   check(candidates.length,'本期無可用種子');
   candidates.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total);
+  let lock;
   if(target===15){
-    const grades=db.prepare('SELECT grades FROM replay_grades WHERE id=?');
-    const key=id=>grades.get(id)?.grades;
+    // Resolve the grade view once, not one UNION / trial JSON scan per seed.
+    const grades=new Map(db.prepare('SELECT id,grades FROM replay_grades').all().map(r=>[r.id,r.grades]));
+    const key=id=>grades.get(id);
     const bound=record?.turn===15&&record.id!==m.benchmark.ref?get(db,record.id).id:null;
-    const lock=key(bound||input[0]?.id||candidates[0].id);
+    lock=key(bound||input[0]?.id||candidates[0].id);
+    check(lock,'找不到 T15 裝備等級');
     check(input.every(c=>key(c.id)===lock),'T15 同回合刷溢傷須固定裝備分數');
     candidates=candidates.filter(c=>key(c.id)===lock);
     check(candidates.length,'查無相同裝備分數的 T15 起點');
   }
-  if(groups)return grouped(ctx,candidates,groups,offset,focus,stream);
   const leader=candidates[0];
+  const trend=require('./trend.cjs').begin(db,{target,et,tier,grades:lock},leader);
+  if(groups)return {...grouped(ctx,candidates,groups,offset,focus,stream),trend};
   const selected=new Set([...input.map(c=>c.id),leader.id]);
   const sample=(list,n)=>{
     for(let i=0;i<Math.min(n,list.length);i++)selected.add(list[(stream+i)%list.length].id);
@@ -60,6 +64,18 @@ function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
   const sorted=score=>choices.slice().sort((a,b)=>score(b)-score(a));
   if(requested.length){
     for(const c of choices)if(input.some(x=>x.id===c.id))add(c);
+  }else if(trend.stale>=2){
+    // Keep the leader available for fragments. Seek different turn, SP and
+    // survival profiles instead of giving all lanes to tied damage leaders.
+    const j=focus??stream%length;
+    const outside=choices.filter(c=>c.total!==leader.total);
+    const rotate=list=>{if(list.length)add(list[trend.stale%list.length])};
+    rotate(outside);
+    add(sorted(c=>c.damage[j]??0)[0]);
+    if(trend.strategy==='burst')add(sorted(c=>c.sp[j]??-1)[0]);
+    else if(trend.strategy==='range')add(sorted(c=>c.life)[0]);
+    else add(sorted(c=>Math.min(...c.sp))[0]);
+    for(let i=0;i<choices.length&&anchors.length<4;i++)add(choices[(i+stream)%choices.length]);
   }else{
     add(choices[0]);
     add(sorted(c=>c.total+Math.min(c.sp.at(-1),3)*1e8)[0]);
@@ -68,7 +84,7 @@ function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
     // Rotate the fourth slot through other neighborhoods even on a long plateau.
     for(let i=0;i<choices.length&&anchors.length<4;i++)add(choices[(i+stream)%choices.length]);
   }
-  return {choices,anchors,leader,merged:selected.size-states.size};
+  return {choices,anchors,leader,merged:selected.size-states.size,trend};
 }
 // Keep different rosters in separate competitions. Sample only a few
 // replays per roster for SP and survival, keeping the damage leader unconditionally.
@@ -122,13 +138,14 @@ async function hunt(ctx,o){
   const focus=o.turn===undefined?undefined:o.turn>>1;
   check(o.groups===undefined?o.offset===undefined:!seeds.length&&o.groups>=1&&o.groups<=4,
     'groups 只可為 1～4，不可與 seeds 並用，offset 需配合 groups');
-  const {choices,anchors,leader,merged,teams,available}=pool(ctx,et,random,seeds,focus,o.groups,o.offset,target,record);
+  const {choices,anchors,leader,merged,teams,available,trend}=pool(ctx,et,random,seeds,focus,o.groups,o.offset,target,record);
   const {db}=ctx;
   const label=id=>require('./archive.cjs').number(db,get(db,id));
   const hp=ctx.m.event.boss.hp;
   const goal=target===15&&record?record.total+1:hp;
 
   const policies=anchors.map((a,i)=>({version,focus,offset:(random+i)%phases.length,
+    ...(trend.stale>=2?{prefer:trend.strategy}:{}),
     pieces:fragments(a,choices,focus)}));
   const budgets=teams?split(teams.length,budget).flatMap((n,i)=>split(teams[i].seeds.length,n)):split(anchors.length,budget);
   check(budgets.every(n=>n>0),'請提高分組總預算');
@@ -143,7 +160,9 @@ async function hunt(ctx,o){
       tested:runs.reduce((n,r)=>n+r.computed+r.duplicates,0),
       ...(best?{best:label(best.best),gap:best.gap,gain:best.total-rows[0].total}:{})};
   });
-  return {random,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
+  const progress=trend.finish(best);
+  progress.gap=Math.max(0,goal-progress.best);
+  return {random,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
       anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed:sum('computed')-hits-blocked,duplicates:sum('duplicates'),merged,
     hits,blocked,probes:sum('probes'),switches:sum('switches'),grafts:sum('grafts'),
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),

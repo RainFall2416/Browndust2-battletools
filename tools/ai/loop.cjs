@@ -22,7 +22,8 @@ function status(ctx){
   const jobs=db.prepare('SELECT count(*) jobs,sum(expires<unixepoch()) expired FROM job WHERE owner IS NOT NULL').get();
   const pending=db.prepare("SELECT 1 FROM sqlite_master WHERE name='pending_batch'").get()?
     db.prepare('SELECT count(*) n FROM pending_batch').get().n:0;
-  return {season:ctx.m.id,current:standings(ctx).current,jobs:jobs.jobs,expired:jobs.expired||0,pending,loops:list(db)};
+  return {season:ctx.m.id,current:standings(ctx).current,jobs:jobs.jobs,expired:jobs.expired||0,pending,
+    pageRetry:require('./publish.cjs').pending(db),loops:list(db)};
 }
 function stopReason(record,target,baseline){
   if(!record)return;
@@ -57,12 +58,15 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
   const baseline=target===15?Math.max(m.benchmark.total,current()?.total??0):m.event.boss.hp-1;
   info.baseline=baseline;
   transaction(db,()=>{
-    check(!list(db).some(r=>r.target===target&&r.running),'該目標已有持續搜尋');
+    const previous=list(db).find(r=>r.target===target);
+    check(!previous?.running,'該目標已有持續搜尋');
+    info.cycle=previous?.cycle??previous?.batches??0;
+    info.available=previous?.available??0;
     db.prepare('INSERT OR REPLACE INTO search_loop VALUES(?,?,0,unixepoch(),?)').run(target,process.pid,json(info));
   });
   const save=db.prepare('UPDATE search_loop SET updated=unixepoch(),info=? WHERE target=? AND pid=?');
   const paused=db.prepare('SELECT stop FROM search_loop WHERE target=? AND pid=?');
-  let available=0,retries=0;
+  let retries=0;
   try{
     for(;;){
       const stop=stopReason(current(),target,baseline);
@@ -76,7 +80,7 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
         await delay(30000);
         continue;
       }
-      const extra=options(target,info.batches,available);
+      const extra=options(target,info.cycle,info.available);
       info.state='searching';
       info.turn=extra[1];
       info.batchStarted=Date.now();
@@ -93,15 +97,17 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
           await delay(Math.min(30000,1000*2**Math.min(5,retries++)));
           continue;
         }
-        if(extra.includes('--groups')&&r.stderr.includes('此範圍無符合條件')&&available){
-          available=0;
+        if(extra.includes('--groups')&&r.stderr.includes('此範圍無符合條件')&&info.available){
+          info.available=0;
           continue;
         }
         throw Error(r.stderr.trim().slice(0,240)||'搜尋程序異常退出 '+r.status);
       }
       retries=0;
       const z=JSON.parse(r.stdout);
-      if(z.available)available=z.available;
+      if(z.available)info.available=z.available;
+      info.cycle++;
+      info.trend=z.trend;
       info.batches++;
       info.proposals+=z.computed+z.duplicates+z.hits+z.blocked;
       info.computed+=z.computed;

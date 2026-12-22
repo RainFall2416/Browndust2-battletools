@@ -26,7 +26,11 @@ function verifyPlan(e,c,m){
   return {p,v,saved:replay(e,p,v)};
 }
 function screenScore(z,target){
-  return z.kill&&z.kill<target?z.total:target===13?z.d13:z.total;
+  if(z.kill&&z.kill<target)return z.total;
+  if(target===13)return z.d13;
+  // Water's raw T15 sum includes the enemy pulse after the last allied
+  // action. Fixed scripts already expose the allied total and have no trace.
+  return z.total-(z.trace?.at(-1)?.enemyTick??0);
 }
 function complete(v,n){
   return !v.errors&&v.turns.length===(v.kill?(v.kill+1)/2:n)&&v.turns.every(t=>!t.blocked&&

@@ -22,11 +22,12 @@ function enginesForNode() {
 }
 const library = require('./ai/library.cjs');
 const readDeck = library.readDeck;
-const {dataRoot,transaction}=require('./ai/catalog.cjs');
+const {dataRoot}=require('./ai/catalog.cjs');
+const publication=require('./ai/publish.cjs');
 const {open,engine}=require('./ai/store.cjs');
 function snapshot(){
   const ctx=open();
-  try{return library.snapshot(ctx)}finally{ctx.db.close()}
+  try{return library.snapshot(ctx,{stream:true})}finally{ctx.db.close()}
 }
 function label(m){
   return m.event.boss.name.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -120,17 +121,13 @@ function pageHash(file){
     return hash.digest('hex');
   }finally{fs.closeSync(fd)}
 }
-function pages(check){
+function pages(check,automatic=false){
   const ctx=open(undefined,true),{db}=ctx,files=[];
   try{
     engine(ctx);
     // Two CLIs may finish in the opposite order. Never let a slower builder
     // overwrite an already published, newer pair of pages.
-    let ticket;
-    if(!check){
-      db.exec('CREATE TABLE IF NOT EXISTS page_generation(id INTEGER PRIMARY KEY,issued INTEGER,published INTEGER)');
-      ticket=db.prepare('INSERT INTO page_generation VALUES(1,1,0) ON CONFLICT(id) DO UPDATE SET issued=issued+1 RETURNING issued').get().issued;
-    }
+    const ticket=check?null:publication.issue(db);
     const view=library.snapshot(ctx,{stream:true}),result={};
     for(const [file,chunks] of [['Tide-History.html',[buildHistory(view)]],['Tide-Failures.html',buildFailures(view)]]){
       const dest=path.join(dataRoot,file),tmp=dest+'.'+process.pid+'.'+ticket+'.tmp';
@@ -146,18 +143,28 @@ function pages(check){
       }finally{if(!check)fs.closeSync(fd)}
       if(check&&pageHash(dest)!==hash.digest('hex'))throw Error('Rebuild '+file+' with node tools/history.cjs build');
     }
-    if(!check)transaction(db,()=>{
-      if(!db.prepare('UPDATE page_generation SET published=? WHERE id=1 AND published<?').run(ticket,ticket).changes)return;
-      for(const {tmp,dest} of files)fs.renameSync(tmp,dest);
-    });
+    if(!check){
+      const deferred=publication.publish(db,ticket,files);
+      if(deferred){
+        if(!automatic)throw Error(deferred.code+' '+deferred.file+' 發布延後，解除占用後執行 node tools/history.cjs build');
+        return {deferred};
+      }
+    }
     return result;
   }finally{
     db.close();
-    for(const {tmp} of files)fs.rmSync(tmp,{force:true});
+    for(const {tmp} of files){
+      try{fs.rmSync(tmp,{force:true})}
+      catch(e){
+        if(!['EPERM','EACCES','EBUSY'].includes(e.code))throw e;
+        console.warn('暫存檔仍被占用 '+path.basename(tmp));
+      }
+    }
   }
 }
 module.exports = { pages, buildHistory, enginesForNode, readDeck };
 if (require.main === module) {
-  try { console.log(JSON.stringify(['build','check'].includes(process.argv[2]) ? pages(process.argv[2]==='check') : require('./ai/archive.cjs').main(process.argv.slice(2)))); }
+  const cmd=process.argv[2];
+  try { console.log(JSON.stringify(['build','check','publish'].includes(cmd) ? pages(cmd==='check',cmd==='publish') : require('./ai/archive.cjs').main(process.argv.slice(2)))); }
   catch (e) { console.error(JSON.stringify({error:e.message})); process.exitCode=1; }
 }

@@ -19,9 +19,31 @@ function lockGrades(db){
         ORDER BY total DESC LIMIT 1))
     BEGIN SELECT RAISE(IGNORE); END;`);
 }
+// Materialize the challenge fingerprints once. A correlated JSON scan per
+// plan costs O(plans * trials) and used to stall both page builders.
+function replayInput(scope=''){
+  return `CREATE ${scope}VIEW replay_input AS
+    WITH trials AS MATERIALIZED (
+      SELECT t.record,json_extract(t.record,'$.exact') AS fingerprint
+      FROM trials_t13 t JOIN run_t13 USING(batch)
+    )
+    SELECT id,num,target,total,needed,kill,exact,rule FROM plan
+      WHERE num>0 OR exact IS NULL OR exact NOT IN
+        (SELECT fingerprint FROM trials WHERE fingerprint IS NOT NULL)
+    UNION ALL
+    SELECT json_extract(record,'$.id'),0,13,json_extract(record,'$.total'),json_extract(record,'$.needed'),
+      json_extract(record,'$.kill'),fingerprint,json_extract(record,'$.rule') FROM trials;`;
+}
+function upgradeInput(db){
+  const old=()=>db.prepare("SELECT sql FROM sqlite_master WHERE type='view' AND name='replay_input'")
+    .get()?.sql.includes('NOT EXISTS(SELECT 1 FROM trials WHERE fingerprint=p.exact)');
+  if(old())transaction(db,()=>{
+    if(old())db.exec('DROP VIEW replay_input;'+replayInput());
+  });
+}
 function install(db,frozen){
   if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='trophy'").get()){
-    if(!frozen)lockGrades(db);
+    if(!frozen){upgradeInput(db);lockGrades(db)}
     return;
   }
   const create=()=>{
@@ -37,16 +59,7 @@ function install(db,frozen){
         SELECT json_extract(manifest,'$.benchmark.ref'),15,json_extract(manifest,'$.benchmark.total')
           FROM boss WHERE json_extract(manifest,'$.benchmark.total')>=json_extract(manifest,'$.event.boss.hp')
             AND json_extract(manifest,'$.benchmark.ref') NOT IN (SELECT uid FROM replay_flag);
-      CREATE ${scope}VIEW replay_input AS
-        WITH trials AS (
-          SELECT t.record,json_extract(t.record,'$.exact') AS fingerprint
-          FROM trials_t13 t JOIN run_t13 USING(batch)
-        )
-        SELECT id,num,target,total,needed,kill,exact,rule FROM plan p
-          WHERE num>0 OR NOT EXISTS(SELECT 1 FROM trials WHERE fingerprint=p.exact)
-        UNION ALL
-        SELECT json_extract(record,'$.id'),0,13,json_extract(record,'$.total'),json_extract(record,'$.needed'),
-          json_extract(record,'$.kill'),fingerprint,json_extract(record,'$.rule') FROM trials;
+      ${replayInput(scope)}
       CREATE ${scope}VIEW excluded_input AS
         SELECT r.exact FROM replay_flag f JOIN replay_input r ON r.id=f.uid;
       CREATE ${scope}VIEW eligible_kill AS

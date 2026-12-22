@@ -17,6 +17,21 @@ const {verifyPlan}=require('../tools/ai/replay.cjs');
 const ctx=open(),e=engine(ctx);
 test.after(()=>{ctx.db.close();fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3})});
 
+test('T15 stops scoring at the allied turn even when the boss survives a final pulse',()=>{
+  const {screenScore}=require('../tools/ai/replay.cjs');
+  for(const [id,expected] of [['F558',720000],['F679',72000],['F501',0]]){
+    const c=get(ctx.db,id),p=e.validateNew(e.decode(c.data)),k=e.prepare(p);
+    const logged=k.evaluate(k.input,true),v=e.T.simulate(p);
+    assert.equal(v.turns.at(-1).secondTick,expected);
+    assert.equal(logged.total,c.total+expected);
+    assert.equal(screenScore(logged,15),c.total);
+    verifyPlan(e,c,ctx.m);
+  }
+  assert.equal(screenScore({total:80,d13:73,kill:0},13),73);
+  assert.equal(screenScore({total:80,kill:11},15),80);
+  assert.equal(screenScore({total:80,d13:80,kill:0},15),80); // fixed script
+});
+
 test('water state reuse agrees with uncached screening for both ET timelines',()=>{
   let seed=3911;
   const rand=n=>Math.floor(((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)*n);

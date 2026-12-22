@@ -14,6 +14,20 @@ const ctx=open(),{db,m}=ctx;
 test.after(()=>{db.close();fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3})});
 const hp=m.event.boss.hp;
 const top=()=>standings(ctx).current;
+test('legacy replay view upgrades in place without changing numbering or records',()=>{
+  const view=db.prepare("SELECT sql FROM sqlite_master WHERE name='replay_input'").get().sql;
+  const old=view.replace(' AS MATERIALIZED (',' AS (')
+    .replace(/exact IS NULL OR exact NOT IN\s+\(SELECT fingerprint FROM trials WHERE fingerprint IS NOT NULL\)/,
+      'NOT EXISTS(SELECT 1 FROM trials WHERE fingerprint=p.exact)').replace('FROM plan\n','FROM plan p\n');
+  assert.notEqual(old,view);
+  const rows=()=>db.prepare('SELECT r.*,s.num serial FROM replay_results r JOIN replay_number s ON r.id=s.uid ORDER BY s.num').all();
+  db.exec('DROP VIEW replay_input;'+old);
+  const before=rows();
+  const migrated=open();
+  migrated.db.close();
+  assert.equal(db.prepare("SELECT sql FROM sqlite_master WHERE name='replay_input'").get().sql,view);
+  assert.deepEqual(rows(),before);
+});
 const read=(args,entry='history')=>JSON.parse(execFileSync(process.execPath,
   ['tools/'+entry+'.cjs',...args.split(' ')],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',windowsHide:true,stdio:'pipe'}));
 // Registration-only synthetic ledger. Real simulator round trips run in solver.test.
