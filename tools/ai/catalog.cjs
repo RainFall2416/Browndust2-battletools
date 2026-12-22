@@ -28,8 +28,20 @@ function database(file,readOnly=false) {
   if(readOnly)return new DatabaseSync(file,{readOnly:true,timeout:15000});
   fs.mkdirSync(path.dirname(file), {recursive:true});
   const db = new DatabaseSync(file, {timeout:15000});
-  db.exec('PRAGMA busy_timeout=15000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON');
-  return db;
+  try{
+    // Concurrent first opens can fail the shared -> exclusive upgrade
+    // immediately, even with busy_timeout. Retry only this setup operation.
+    const deadline=performance.now()+15000;
+    for(let wait=5;;wait=Math.min(wait*2,100)){
+      try{db.exec('PRAGMA journal_mode=WAL');break}
+      catch(e){
+        if((e.errcode&255)!==5||performance.now()>=deadline)throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,wait);
+      }
+    }
+    db.exec('PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON');
+    return db;
+  }catch(e){db.close();throw e}
 }
 function transaction(db, fn) {
   db.exec('BEGIN IMMEDIATE');

@@ -69,3 +69,20 @@ test('two independent CLI controllers share a single boss and finish without pen
     assert(!cli('loop-status').loops.find(l=>l.target===15).stopping);
   }finally{db.close()}
 });
+
+test('simultaneous first opens agree on WAL mode in one new database',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tide-wal-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}));
+  const code=`
+    const db=require('./tools/ai/catalog.cjs').database(process.argv[1]);
+    db.exec('CREATE TABLE IF NOT EXISTS start(id INTEGER PRIMARY KEY);INSERT INTO start DEFAULT VALUES');
+    console.log(db.prepare('PRAGMA journal_mode').get().journal_mode);
+    db.close();
+  `;
+  const file=path.join(dir,'shared.sqlite');
+  const children=await Promise.all(Array.from({length:8},()=>promisify(execFile)(process.execPath,
+    ['-e',code,file],{cwd:path.resolve(__dirname,'..'),windowsHide:true})));
+  assert(children.every(r=>r.stdout.trim()==='wal'));
+  const db=require('../tools/ai/catalog.cjs').database(file,true);
+  try{assert.equal(db.prepare('SELECT count(*) n FROM start').get().n,8)}finally{db.close()}
+});

@@ -1,4 +1,5 @@
 'use strict';
+require('./isolated-state.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { T, S, equip, start, prepare } = require('../tools/raid-search.cjs');

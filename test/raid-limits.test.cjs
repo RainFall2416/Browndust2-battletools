@@ -1,4 +1,5 @@
 'use strict';
+require('./isolated-state.cjs');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {T,S,equipNew,piece}=require('../tools/raid-search.cjs');const {encode,decode}=require('../tools/raid-review.cjs');let p=S.preset(false);p.units[0].equipment[4]=piece('守護的龍鱗','HP%');p.units[3].equipment[3]=piece('毒蛇之手','MATK%');p.units[3].equipment[4]=piece('守護的龍鱗','MATK%');
 const build=(target,profile)=>{
