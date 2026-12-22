@@ -87,6 +87,8 @@ test('cold start without a prior boss returns to cheap queries, replay, search, 
   assert(run('status --since '+status.cursor).unchanged);
   assert.equal(run('best').top[0].total,6944);
   assert.equal(run('verify','history').plans,1);
+  assert(run('cause --id F1 --turn 1 --kind order').verified);
+  assert.throws(()=>run('explore --id F1'));
   const first=run('solve --seeds F1 --budget 200');
   assert(first.computed>0&&first.top[0].best.startsWith('C'));
   assert.equal(run('solve --seeds F1 --budget 200').computed,0);
@@ -94,6 +96,8 @@ test('cold start without a prior boss returns to cheap queries, replay, search, 
   assert(run('mix --seeds F1,'+first.top[0].best).tried>0);
   const x=run('challenge --target 13 --rounds 3 --budget 100 --seeds F1');
   assert.equal(run('audit --id '+x.batch,'history').distinct,3);
+  const inverse=run('reverse --id F1 --turn 5 --damage 2976 --sp 1 --budget 32');
+  assert(inverse.met&&inverse.at.turn===5&&run('verify --id '+inverse.id,'history').ok);
   assert(run('verify','history').plans>=4);
   assert(run('check','history')['Tide-Failures.html']>0);
   assert(cli('--check','build').includes('Tide.html'));

@@ -8,6 +8,9 @@ const commands={
   'boss-team':'id file size budget random allow from',
   loop:'target budget workers batches', 'loop-status':'', 'loop-stop':'target',
   hunt:'target budget workers seeds turn et random groups offset',compare:'seeds',mix:'seeds take budget workers random',
+  cause:'id target et turn slot kind limit since',
+  reverse:'id target et turn damage round sp links budget since',
+  explore:'id target et turn slots limit offset budget since',
   challenge:'target rounds budget random seeds',
   status:'since',best:'target tier et crit limit',solve:'target tier et crit limit seeds workers budget mode random',
   progress:'since',turn:'id turn',skill:'id level potential',gear:'id',boss:'',
@@ -23,7 +26,7 @@ function parse(argv){
   check(new Set(tokens.map(t=>t.name)).size===tokens.length,'參數不可重複');
   for(const [k,v] of Object.entries(values)){
     check(v.length>0,'不可留空 '+k);
-    if(['target','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','batches','size','groups','offset'].includes(k)){
+    if(['target','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','batches','size','groups','offset','slot','damage','round','sp','links'].includes(k)){
       check(/^\d+$/.test(v)&&Number.isSafeInteger(+v),'需為正整數或零 '+k);
       values[k]=+v;
     }
@@ -54,8 +57,8 @@ async function main(argv){
     rebuild('history');
     return {active:changed.active,archived:changed.archived};
   }
-  const write=['solve','challenge','mix','hunt'].includes(cmd);
-  const ctx=open(o.season,write||cmd==='season-new'||cmd==='compare');
+  const write=['solve','challenge','mix','hunt','reverse','explore'].includes(cmd);
+  const ctx=open(o.season,write||cmd==='season-new'||cmd==='compare'||cmd==='cause');
   const {db,m,scope}=ctx;
   const season=m.id;
   const fixed=m.engine==='fixed-v1',waterTier=require('./ai/refinement.cjs').tier(m);
@@ -66,6 +69,7 @@ async function main(argv){
     check(!ctx.frozen||!write,'封存庫只供查詢和重播，請先啟用或新建期別');
     if(cmd==='loop'||cmd==='loop-status'||cmd==='loop-stop')return await require('./ai/loop.cjs').control(ctx,cmd,o);
     if(cmd==='hunt')return await require('./ai/hunt.cjs').hunt(ctx,o);
+    if(['cause','reverse','explore'].includes(cmd))return delta(require('./ai/tactics.cjs').run(ctx,cmd,o),o.since);
     if(cmd==='compare')return require('./ai/mix.cjs').compare(ctx,o);
     if(cmd==='mix'){
       check(o.budget===undefined||o.budget>0,'budget 需大於零');

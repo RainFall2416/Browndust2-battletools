@@ -6,7 +6,7 @@ const {observe,fragments,phases}=require('./adaptive.cjs');
 const {solve}=require('./solve.cjs');
 const version=hash(['./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
 
-function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
+function selection(ctx,et,requested,groups,target,record){
   const {db,m}=ctx;
   const tier=m.refinement==='single24'?'primary':target===15?'weapon':'both';
   const fits=c=>c.rule===m.rule&&c.tier===tier&&c.target===target&&c.data.allCrit!==false&&
@@ -37,7 +37,11 @@ function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
     candidates=candidates.filter(c=>key(c.id)===lock);
     check(candidates.length,'查無相同裝備分數的 T15 起點');
   }
-  const leader=candidates[0];
+  return {candidates,leader:candidates[0],input,tier,lock};
+}
+function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
+  const {db}=ctx;
+  const {candidates,leader,input,tier,lock}=selection(ctx,et,requested,groups,target,record);
   const trend=require('./trend.cjs').begin(db,{target,et,tier,grades:lock},leader);
   if(groups)return {...grouped(ctx,candidates,groups,offset,focus,stream),trend};
   const selected=new Set([...input.map(c=>c.id),leader.id]);
@@ -172,4 +176,4 @@ async function hunt(ctx,o){
     gain:leader.kill&&leader.kill!==best.kill?0:Math.max(0,best.total-leader.total),
     ...(best.kill?{kill:best.kill}:{}),record:results.find(r=>r.record)?.record,won:results.some(r=>r.won)};
 }
-module.exports={hunt};
+module.exports={hunt,selection};
