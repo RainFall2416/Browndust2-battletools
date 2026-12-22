@@ -93,7 +93,8 @@ function reverse(ctx,o){
   const goal={turn,damage:o.damage??(turn===c.target?required:p.hp),round:o.round,sp:o.sp,links:o.links,
     start:o.start,protect:o.protect};
   check((goal.sp??0)<=30,'sp 不能超過 30');
-  const result=search(ctx,p,c.data,{...goal,faster:o.damage===undefined},o.budget??1200);
+  check(o.focus===undefined||o.focus%2===1&&o.focus<=turn,'focus 須為目標內奇數輪');
+  const result=search(ctx,p,c.data,{...goal,faster:o.damage===undefined},o.budget??1200,o.focus);
   check(result,'起點未通過快算');
   const {at,computed,total,kill,missing}=result;
   const before=point(v,j,goal);

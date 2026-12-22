@@ -93,7 +93,7 @@ function compare(a,b){
 }
 // Work backwards from the burst. Keep a second route with spare SP for the
 // suffix. Always resimulate from T1: moving a buff can change the suffix itself.
-function search({e,excluded},p,data,goal,budget){
+function search({e,excluded},p,data,goal,budget,focus){
   const configs=variants(e,p,data).map(a=>({...a,k:e.prepare(a.p)}));
   const j=goal.turn>>1,seen=new Set(),top=[];
   let computed=0;
@@ -117,7 +117,9 @@ function search({e,excluded},p,data,goal,budget){
   if(!base)return;
   let beam=[base];
   for(let h=j;h>=0;h--){
-    const end=Math.ceil(budget*(j-h+1)/(j+1));
+    // Give the sensitive turn three shares without changing the final goal.
+    const bonus=focus===undefined?0:2;
+    const end=Math.ceil(budget*(j-h+1+(2*h+1<=focus?bonus:0))/(j+1+bonus));
     const menus=beam.map(b=>changes(p,b.turns[h],h,true));
     let more=true;
     while(computed<end&&more){

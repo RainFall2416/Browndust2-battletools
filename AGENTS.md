@@ -33,7 +33,9 @@ Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.
 Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --workers 8 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
 ```
 
-- 低頻核對 running、pid、batches、last、busyRetries、expired、實算增量和全期 trend。jobs、pending 可為進行中工作。連兩批未突破自動輪換 splice、burst、range。換組後 last.gap、gain 或新增 F 不能代替全期 improved。長期停滯用 cause 定位，再試 reverse、explore、換種、ET 或片段；記錄假設與結果。另開試驗或收到暫停要求先 `loop-stop --target 13`（或 15），確認本批寫完已停，不動另一線。遵守各自執行緒上限，試驗後未達標恢復本線。換季先停兩邊。
+- 低頻核對 running、pid、batches、last、busyRetries、expired、實算增量和全期 trend。jobs、pending 可為進行中工作。連兩批未突破自動輪換 splice、burst、range。換組後 last.gap、gain 或新增 F 不能代替全期 improved。重查用 `loop-status --since 上次cursor`，unchanged 不展開。
+- `loop` 預設每連續 6 批全期未改善自動介入一次，改善後重新計數。可用 `--intervene N`（至少 2）改間隔，0 關閉串聯。全程本機執行，不逐批呼叫 AI。cause 交替分析領先軸和當批最佳，優先取正收益，否則挑敏感輪。reverse 用 `--focus` 給該輪三份權重，維持原擊殺或刷新目標。explore 從倒推結果輪換兩格、每次最多兩隊。下一批優先試倒推軸、換隊總分最佳及焦點輪有增益的候選，之後恢復輪換。T15 維持原等級。
+- 低頻看 tactic 的 cycle、stage、focus、net、reverse、team。net 為單項改動差，負值代表原決策重要。verified 是換隊通過數，computed 是額外倒推與換隊快算，兩者不計入 hunt 統計。busy 表示鎖忙跳過。連兩次介入仍停滯、同一焦點反覆出現或無可用換隊時，AI 再檢查 constraint、改 ET、換種或 mix，記錄假設與結果。另開試驗或收到暫停要求先 `loop-stop --target 13`（或 15），確認本批寫完已停，不動另一線。遵守各自執行緒上限，試驗後未達標恢復本線。換季先停兩邊。
 - T15 超過啟動時有效基準或更早擊殺就停；T13 在 T13 或更早擊殺才停。T15 刷新不影響 T13。另可在完整枚舉或有可驗證排除依據時停止，列出允許範圍、覆蓋、依據、有效最佳號碼。重複、停滯、單隊用盡均不足以證明。
 - pageRetry 有檔名和錯誤碼時，先核對首領庫，暫停重新整理 HTML，繼續搜尋，勿重送。解除占用後 `node tools/history.cjs build`、`node tools/history.cjs check`。詳見 [README](README.md)。
 
