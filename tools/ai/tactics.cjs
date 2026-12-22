@@ -4,15 +4,9 @@ const {seed,engine,insert,inputKey,exact,goal,best}=require('./store.cjs');
 const {standings,award,better}=require('./records.cjs');
 const {number}=require('./archive.cjs');
 const {verifyPlan,replay}=require('./replay.cjs');
-const {changes,point,valid,search}=require('./reverse.cjs');
+const {changes,point,search}=require('./reverse.cjs');
+const {diagnose,variants,valid,failure,edits:effectEdits}=require('./constraint.cjs');
 
-function failure(v){
-  for(const t of v.turns){
-    if(t.problems.length)return t.problems[0].replace(/^(?!T\d)/,'T'+t.t+' ').slice(0,80);
-    if(t.rows.some(r=>!r.hp||r.hpAfterHit===0)||t.arrival?.hp===0)return 'T'+t.t+' 陣亡';
-  }
-  return '未通過專項模擬';
-}
 function rounds(v){
   return v.turns.map((t,j)=>t.roundDamage-(j===v.turns.length-1?t.secondTick:0));
 }
@@ -20,11 +14,13 @@ function differences(v,base){
   const x=rounds(v),y=rounds(base);
   return Array.from({length:Math.max(x.length,y.length)},(_,i)=>(x[i]??0)-(y[i]??0));
 }
-function cause({e,p,v,c},o){
+function cause(ctx,o){
+  const {e,p,v,c}=ctx;
   const {kind,slot,turn,limit=3}=o;
-  check(!kind||['skill','burst','order','position','hero'].includes(kind),'kind 用 skill、burst、order、position 或 hero');
+  check(!kind||['skill','burst','order','position','hero','effect'].includes(kind),'kind 用 skill、burst、order、position、hero 或 effect');
   check(slot===undefined||slot>=1&&slot<=p.units.length,'slot 請用隊員格號，從 1 起算');
   check(!turn||turn<=(v.kill||c.target),'已擊殺，該回合沒有行動');
+  if(kind==='effect')return diagnose(ctx,o);
   const impacts=[],blocked=new Map();
   let tested=0;
   for(const [j,t] of v.turns.entries()){
@@ -59,7 +55,9 @@ function cause({e,p,v,c},o){
     }
   }
   impacts.sort((a,b)=>Math.abs(b.net)-Math.abs(a.net)||Math.abs(b.sp)-Math.abs(a.sp));
+  const constraint=!kind&&!turn&&diagnose(ctx,o);
   return {tested,verified:impacts.length,top:impacts.slice(0,limit),
+    ...(constraint.required?{required:constraint.best}:{}),
     blocked:[...blocked].sort((a,b)=>b[1]-a[1]).slice(0,2)};
 }
 
@@ -92,16 +90,17 @@ function reverse(ctx,o){
   const {c,p,v,required}=ctx;
   const turn=o.turn??c.target,j=turn>>1;
   check(turn<=(v.kill||c.target),'已擊殺，該回合沒有行動');
-  const goal={turn,damage:o.damage??(turn===c.target?required:p.hp),round:o.round,sp:o.sp,links:o.links};
+  const goal={turn,damage:o.damage??(turn===c.target?required:p.hp),round:o.round,sp:o.sp,links:o.links,
+    start:o.start,protect:o.protect};
   check((goal.sp??0)<=30,'sp 不能超過 30');
   const result=search(ctx,p,c.data,{...goal,faster:o.damage===undefined},o.budget??1200);
   check(result,'起點未通過快算');
   const {at,computed,total,kill,missing}=result;
-  const before=point(v,j);
+  const before=point(v,j,goal);
   const edits=c.data.turns.flatMap((row,i)=>json(row)===json(result.data.turns[i])?[]:[2*i+1]);
   // Conditional on this replay's suffix; changing earlier turns requires a new replay.
   const prior=at.damage-at.round;
-  return {goal,before,at,missing,met:!Object.keys(missing).length,computed,edits,
+  return {goal,before,at,missing,met:!Object.keys(missing).length,computed,edits,...effectEdits(p,c.data,result.data),
     prefix:[prior,Math.max(0,goal.damage-at.round)],total,kill,verified:true,
     ...save(ctx,result,[c.id])};
 }
@@ -163,13 +162,15 @@ function explore(ctx,o){
     // Copy equipment and skill timelines, retaining the anchor's grade profile.
     // Also try the donor's full timeline when the recipient cannot fund it.
     for(const d of lineups(c,slots,names,parents)){
-      if(ctx.excluded.has(exact(inputKey(d),d.turns))){reason='已標記失效';continue}
       const p=e.validateNew(e.decode(d)),back=e.encode(p);
       if(inputKey(back)!==inputKey(d)||json(back.turns)!==json(d.turns)){reason='配裝或登場不相容';continue}
-      const sim=e.T.simulate(p);
-      if(!valid(e,sim,d.turns.length)){reason??=sim.native16?failure(sim):'專項引擎不支援此組合或動作';continue}
-      const total=sim.total-sim.turns.at(-1).secondTick;
-      if(!start||better(sim.kill,total,start.kill,start.total))start={p,d,total,kill:sim.kill};
+      for(const a of variants(e,p,d)){
+        if(ctx.excluded.has(exact(a.base,d.turns))){reason='已標記失效';continue}
+        const sim=e.T.simulate(a.p);
+        if(!valid(e,sim,d.turns.length)){reason??=sim.native16?failure(sim):'專項引擎不支援此組合或動作';continue}
+        const total=sim.total-sim.turns.at(-1).secondTick;
+        if(!start||better(sim.kill,total,start.kill,start.total))start={p:a.p,d:a.data,total,kill:sim.kill};
+      }
     }
     if(!start){results.push({...trial,blocked:reason});continue}
     const r=search(ctx,start.p,start.d,{turn:c.target,damage:required,faster:true},budget);
@@ -177,7 +178,8 @@ function explore(ctx,o){
     const delta=differences(r.v,v),peak=delta.indexOf(Math.max(...delta));
     const focus=r.v.turns[turn>>1];
     const life=Math.floor(100*Math.min(...r.v.turns.flatMap(t=>t.rows.map(x=>Math.min(x.hp,x.hpAfterHit??x.hp)/x.maxHp))));
-    results.push({...trial,...save(ctx,r,[c.id,...parents.map(b=>b.id)]),computed:r.computed,kill:r.kill,total:r.total,life,
+    results.push({...trial,...save(ctx,r,[c.id,...parents.map(b=>b.id)]),...effectEdits(start.p,c.data,r.data),
+      computed:r.computed,kill:r.kill,total:r.total,life,
       gain:r.total-start.total,peak:[2*peak+1,delta[peak]],focus:focus&&[delta[turn>>1],focus.start-focus.spent,focus.links]});
   }
   results.sort((a,b)=>(a.kill||99)-(b.kill||99)||(b.total??0)-(a.total??0));
@@ -193,22 +195,26 @@ function run(ctx,cmd,o){
   check(o.turn===undefined||o.turn%2===1&&o.turn<=target,'turn 請用目標內的奇數回合');
   check(o.limit===undefined||o.limit>=1&&o.limit<=6,'limit 1～6');
   check(o.budget===undefined||o.budget>=1&&o.budget<=5000,'budget 1～5000');
-  check(cmd==='cause'||target!==15||!record||record.turn>=15,'已取得較短回合，停止搜尋 T15');
+  const readonly=cmd==='cause'||cmd==='constraint';
+  check(readonly||target!==15||!record||record.turn>=15,'已取得較短回合，停止搜尋 T15');
   let c=requested,candidates;
   if(e.fixed){
     const id=c?.id??best(db,m,{target,tier:'fixed',et,crit:+m.event.template.allCrit})[0]?.id;
     check(id,'無有效種子');
     c=seed(db,id);
-  }else if(!c||cmd!=='cause'){
+  }else if(!c||!readonly){
     const pool=require('./hunt.cjs').selection(ctx,et,c?[c.id]:[],cmd==='explore'?1:0,target,record);
     candidates=pool.candidates;
     c??=seed(db,pool.leader.id);
   }
   const {p,v}=verifyPlan(e,c,m);
+  check(o.start===undefined||o.start<=p.cap,'start 超過 SP 上限');
+  check(o.protect===undefined||!e.fixed&&o.protect>=1&&o.protect<=p.units.length,'protect 請用水王隊員格號，從 1 起算');
+  check(cmd!=='constraint'||!o.turn||o.turn<=(v.kill||c.target),'已擊殺，該回合沒有行動');
   const required=target===15&&record?record.total+1:p.hp;
   const excluded=new Set(db.prepare('SELECT exact FROM excluded_input').all().map(x=>x.exact));
   const info={...ctx,c,e,p,v,candidates,required,excluded};
-  const result=({cause,reverse,explore})[cmd](info,o);
+  const result=({cause,reverse,explore,constraint:diagnose})[cmd](info,o);
   return {season:m.id,seed:number(db,c),target,...result};
 }
 module.exports={run};

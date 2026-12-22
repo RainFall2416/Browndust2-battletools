@@ -7,7 +7,7 @@ const root=path.resolve(__dirname,'..');
 for(const name of ['data/catalog','seasons/current'])fs.cpSync(path.join(root,name),path.join(dir,name),{recursive:true});
 process.env.TIDE_DATA_ROOT=dir;
 process.env.TIDE_STATE=path.join(dir,'db');
-const {open,engine,get}=require('../tools/ai/store.cjs');
+const {open,engine,get,insert,exact,inputKey}=require('../tools/ai/store.cjs');
 const {verifyPlan}=require('../tools/ai/replay.cjs');
 const ctx=open(),e=engine(ctx);
 test.after(()=>{ctx.db.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})});
@@ -18,6 +18,29 @@ function run(args,tool='tide'){
   return JSON.parse(s);
 }
 function verify(id){return verifyPlan(e,get(ctx.db,id),ctx.m).v}
+
+test('pressure is per actor; payment and SP failure are traced without writing a replay',()=>{
+  const before=run('status'),cmd='constraint --id F501 --turn 15 --start 23 --protect 3';
+  const r=run(cmd),[off,on]=r.trials;
+  assert(r.required&&r.met&&r.tested===2&&r.verified===1);
+  assert.deepEqual(r.best,{shield:false});
+  assert.deepEqual(off.trigger,{turn:12,boss:'收縮水壓',count:9,limit:10,purged:false});
+  assert.equal(on.trigger.count,10);
+  assert(on.trigger.purged);
+  assert.deepEqual(off.payment,{turn:13,spent:18,cut:1,source:[9,'芮彼泰雅','水上精靈 +5 潛能']});
+  assert.deepEqual(on.payment,{turn:13,spent:19,cut:0});
+  assert.deepEqual([off.start,off.need,on.start,on.need],[23,23,22,23]);
+  assert.match(on.blocked,/T15.*1 SP/);
+  assert(!on.total&&off.total===get(ctx.db,'F501').total);
+  assert(run(cmd+' --since '+r.cursor).unchanged);
+  assert(!run('constraint --id F501 --protect 5').met);
+  assert(!run('constraint --id F501 --start 24').met);
+  assert.deepEqual(run('cause --id F501 --kind effect --slot 3').best,r.best);
+  const tie=run('constraint --id F680');
+  assert(!tie.required&&tie.verified===2&&tie.best.shield);
+  assert.deepEqual(run('constraint --id F711').options,[]);
+  assert.deepEqual(run('status'),before);
+});
 
 test('controlled intervention separates immediate and delayed effects without changing history',()=>{
   const before=run('status'),c=get(ctx.db,'F680');
@@ -79,6 +102,47 @@ test('reject mismatched, legacy, disabled or out-of-range requests',()=>{
   run('invalidate --id F1096','history');
   for(const args of ['cause --id F416','reverse --turn 10','reverse --id F680 --et 1','reverse --sp 31',
     'reverse --budget 0','explore --slots 4,6','explore --limit 7','cause --slot 10','cause --kind unknown',
-    ...['cause','reverse','explore'].map(cmd=>cmd+' --id F1096')])assert.throws(()=>run(args),/Command failed/);
+    'constraint --protect 0','constraint --start 31','reverse --protect 10',
+    ...['cause','constraint','reverse','explore'].map(cmd=>cmd+' --id F1096')])assert.throws(()=>run(args),/Command failed/);
   verify('F1096');
+});
+
+test('reverse and auto hunt can rescue a shield-on seed without changing its actions or grades',()=>{
+  // Reduce the final burst so the shield-on version is a legal, losing seed.
+  for(const n of [1,2]){
+    const {rule,tier,target,needed,data}=get(ctx.db,'F501'),id='Mshield'+n;
+    data.shield=true;
+    data.turns.at(-1)[3][4]-=n;
+    const v=e.T.simulate(e.decode(data));
+    assert(!v.errors&&!v.kill);
+    insert(ctx.db,{id,rule,tier,target,needed,data,total:v.total-v.turns.at(-1).secondTick,kill:v.kill,
+      damage:v.turns.map(t=>t.roundDamage)});
+    verify(id);
+    const r=n===1?run(`reverse --id ${id} --damage 0 --protect 3 --start 23 --budget 1`):
+      run(`hunt --target 15 --seeds ${id} --workers 1 --budget 8 --random 239`);
+    if(n===1){
+      assert(r.before.purged&&!r.at.purged&&r.met&&r.verified);
+      assert.equal(r.before.start,22);
+      assert.equal(r.at.start,23);
+      assert.deepEqual(r.edits,[]);
+    }else assert.equal(r.computed+r.duplicates+r.hits+r.blocked,8);
+    assert.deepEqual(r.effects,{shield:false});
+    const best=r.id??r.best;
+    assert.equal(verify(best).kill,15);
+    // Hunt can subsequently improve the order or burst. Check the isolated
+    // switch was itself replayed and saved before those improvements.
+    const off={...data,shield:false};
+    const saved=ctx.db.prepare('SELECT id FROM plan WHERE exact=?').get(exact(inputKey(off),off.turns));
+    assert.equal(verify(saved.id).kill,15);
+    assert.deepEqual(get(ctx.db,saved.id).data,off);
+    assert.deepEqual(get(ctx.db,id).data,data);
+    if(n===1){
+      run(`invalidate --id ${r.id}`,'history');
+      const blocked=run(`constraint --id ${id} --protect 3`);
+      assert(!blocked.met&&!blocked.required&&blocked.trials[1].excluded);
+      const miss=run(`reverse --id ${id} --damage 0 --protect 3 --start 23 --budget 1`);
+      assert(!miss.met&&miss.at.purged);
+      assert.deepEqual(miss.missing,{protect:1,start:1});
+    }
+  }
 });

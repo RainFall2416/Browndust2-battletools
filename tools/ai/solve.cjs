@@ -5,9 +5,10 @@ const {hash,json,read,check,transaction}=require('./catalog.cjs');
 const {seed:usable,engine,insert,inputKey,exact}=require('./store.cjs');
 const {award,better}=require('./records.cjs');
 const {simulate,replay,screenScore,complete}=require('./replay.cjs');
+const {variants,edits}=require('./constraint.cjs');
 
 const strategies=['order','position','skill','burst'];
-const version=hash(read(__filename)+read(require.resolve('./replay.cjs')));
+const version=hash(read(__filename)+read(require.resolve('./replay.cjs'))+read(require.resolve('./constraint.cjs')));
 const chunkSize=512;
 function jobId(ctx,seed,mode,random){
   return hash([ctx.scope,version,seed.exact,mode,random,ctx.db.prepare('SELECT uid FROM replay_flag ORDER BY uid').all()]).slice(0,24);
@@ -110,14 +111,20 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
   const report=status=>({seed:ref,job:id,status,attempted:s.attempted,computed:s.evaluated-before.evaluated,
     duplicates:s.attempted-before.attempted-(s.evaluated-before.evaluated),screened:s.screened-before.screened,
     ...(policy?Object.fromEntries(counters.map(k=>[k,s[k]-before[k]])):{}),
-    best:s.bestId,kill:s.bestKill,total:s.best,record:s.record,gap:(s.bestKill&&s.bestKill<seed.target?m.event.boss.hp:seed.needed)-s.best,won:!!s.won});
+    best:s.bestId,effects:s.effects,kill:s.bestKill,total:s.best,record:s.record,gap:(s.bestKill&&s.bestKill<seed.target?m.event.boss.hp:seed.needed)-s.best,won:!!s.won});
   if(!owner)return report(state);
   const e=engine({m,pinned});
   {
-    const p=e.validateNew(e.decode(seed.data)), k=e.prepare(p), base=inputKey(seed.data);
-    check(exact(base,e.encode(k.restore(k.input)).turns)===seed.exact,'不支援此種子的技能或出手序');
+    const p=e.validateNew(e.decode(seed.data));
+    // A setting changes the initial state, even for identical actions. Share
+    // neither prefix rejections nor scores between its prepared evaluators.
+    const configs=variants(e,p,seed.data,mode==='auto'?undefined:[]).map(({p:q,base})=>{
+      const k=e.prepare(q),back=e.encode(k.restore(k.input));
+      check(inputKey(back)===base&&json(back.turns)===json(seed.data.turns),'不支援此種子的技能或出手序');
+      return {k,base,cache:policy&&require('./state.cjs').stateCache(k,q)};
+    });
+    check(exact(configs[0].base,seed.data.turns)===seed.exact,'種子輸入不符');
     let anchor=initial;
-    const cache=policy&&require('./state.cjs').stateCache(k,p);
     const adaptive=policy&&require('./adaptive.cjs');
     const pieces=policy?.pieces||[];
     s.stats??=pieces.map(()=>[0,0]);
@@ -131,15 +138,25 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
       // Keep exploring under-sampled donors, but prefer splices with a track
       // record of clearing the SP, survival, cooldown and gauge checks.
       const promising=pieces.filter((_,i)=>s.stats[i][0]<12||s.stats[i][1]*5>=s.stats[i][0]);
-      for(let i=0;i<count;i++){
+      // Probe the unmodified timeline first, then pair mutations within the
+      // same proposal budget. Explicit single-action modes keep settings fixed.
+      let i=0;
+      function propose(config,turns,arm,piece){
+        const key=exact(config.base,turns);
+        batch.set(key,{config,turns,arm,key,source:piece?.source,donor:piece&&pieces.indexOf(piece)});
+        i++;
+      }
+      while(i<count&&s.attempted+i<configs.length-1)propose(configs[s.attempted+i+1],seed.data.turns,0);
+      while(i<count){
         const arm=mode==='auto'?(rand(4)===0?exploit:rand(4)):strategies.indexOf(mode);
         const turns=(rand(5)?anchor:seed.data.turns).map(([g,p,o,a])=>[g,p.slice(),o.slice(),a.slice()]);
         let changes=1+rand(Math.min(5,2+Math.floor(s.stale/4))),piece,focus;
         if(policy){
-          const direct=s.attempted+i<pieces.length;
+          const index=Math.floor((s.attempted+i-(configs.length-1))/configs.length);
+          const direct=index<pieces.length;
           if(direct||phase==='splice'||!rand(5)){
             const menu=!direct&&promising.length&&rand(5)?promising:pieces;
-            piece=adaptive.graft(turns,menu,rand,direct?s.attempted+i:undefined);
+            piece=adaptive.graft(turns,menu,rand,direct?index:undefined);
           }
           focus=policy.focus??piece?.end??(turns.length-1-rand(3));
           if(direct)changes=0;
@@ -155,8 +172,10 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
           const j=policy&&phase!=='range'&&rand(3)===0?focus:undefined;
           mutate(turns,p,action,rand,j);
         }
-        const key=exact(base,turns);
-        batch.set(key,{turns,arm,key,source:piece?.source,donor:piece&&pieces.indexOf(piece)});
+        for(const config of configs){
+          if(i>=count)break;
+          propose(config,turns,arm,piece);
+        }
       }
       // The lease, admission and checkpoint are transactional. Never hold a lock while simulating.
       const entries=[...batch.values()];
@@ -167,7 +186,7 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
       s.attempted+=count;
       s.evaluated+=todo.length;
       const improvements=[];
-      for(const {turns,arm,key,source,donor} of todo){
+      for(const {config:{k,cache},turns,arm,key,source,donor} of todo){
         const hits=cache?.stats.hits;
         const x=rows(k,turns), z=cache?cache.evaluate(x):k.evaluate(x);
         if(source){s.grafts++;s.stats[donor][0]++}
@@ -196,13 +215,15 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
         replay(e,decoded,v);
         s.verified++;
         s.best=total;
+        s.effects=edits(p,seed.data,data).effects;
         s.bestId='C'+key.slice(0,20);
         s.bestKill=v.kill;
         anchor=turns;
         improvements.push({id:s.bestId,rule:m.rule,tier:seed.tier,target:seed.target,total,needed:seed.needed,kill:v.kill,
           data,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id});
       }
-      if(cache)for(const key of ['hits','blocked','probes'])s[key]=before[key]+cache.stats[key];
+      if(policy)for(const key of ['hits','blocked','probes'])
+        s[key]=before[key]+configs.reduce((sum,c)=>sum+c.cache.stats[key],0);
       s.stale=improvements.length?0:s.stale+1;
       const {record}=await ask({improvements,checkpoint:s});
       if(record){s.won=true;s.record=record}
@@ -331,7 +352,7 @@ async function solve(ctx,options){
   return {season:ctx.m.id,groups:results.length,computed:sum('computed'),duplicates:sum('duplicates'),
     screened:sum('screened'),busy:results.filter(r=>r.status==='busy').length,
     cached:results.filter(r=>r.status==='cached').length,wins:results.filter(r=>r.won).map(r=>r.record),
-    top:ranked.slice(0,3).map(({seed,best,gap,attempted})=>({seed,best,gap,attempted}))};
+    top:ranked.slice(0,3).map(({seed,best,gap,attempted,effects})=>({seed,best,gap,attempted,effects}))};
 }
 if(!isMainThread){
   run(workerData).then(value=>parentPort.postMessage({done:true,value}),

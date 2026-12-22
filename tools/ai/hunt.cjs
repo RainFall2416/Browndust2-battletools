@@ -172,7 +172,7 @@ async function hunt(ctx,o){
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),
     ...(results.some(r=>r.status==='busy'||r.status==='cached')?{idle:results.filter(r=>['busy','cached'].includes(r.status)).length}:{}),
     ...(improved?{changed:[label(improved.seed),label(improved.best)]}:{}),
-    best:label(best.best),gap:best.kill&&best.kill<target?hp-best.total:goal-best.total,
+    best:label(best.best),effects:best.effects,gap:best.kill&&best.kill<target?hp-best.total:goal-best.total,
     gain:leader.kill&&leader.kill!==best.kill?0:Math.max(0,best.total-leader.total),
     ...(best.kill?{kill:best.kill}:{}),record:results.find(r=>r.record)?.record,won:results.some(r=>r.won)};
 }

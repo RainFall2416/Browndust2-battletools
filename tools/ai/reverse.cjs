@@ -2,7 +2,8 @@
 const {json,check}=require('./catalog.cjs');
 const {inputKey,exact}=require('./store.cjs');
 const {rows}=require('./solve.cjs');
-const {complete,screenScore,replay}=require('./replay.cjs');
+const {screenScore,replay}=require('./replay.cjs');
+const {variants,valid,pressure}=require('./constraint.cjs');
 
 // One change at a time. Preserve Diana's deployment and the two ETs' order.
 function* changes(p,turn,j,search){
@@ -54,13 +55,17 @@ function* changes(p,turn,j,search){
 }
 
 // The target is measured before the enemy tick, including at intermediate turns.
-function point(v,j){
+function point(v,j,goal){
   const t=v.turns[j]??v.turns.at(-1);
-  return {turn:t.t,damage:t.total-t.secondTick,round:t.roundDamage-t.secondTick,sp:t.start-t.spent,links:t.links};
+  const trigger=goal.protect&&pressure(v,goal.protect);
+  return {turn:t.t,damage:t.total-t.secondTick,round:t.roundDamage-t.secondTick,sp:t.start-t.spent,links:t.links,
+    ...(goal.start!==undefined?{start:t.start}:{}),
+    ...(goal.protect?{purged:!!trigger?.purged&&trigger.turn<goal.turn}:{})};
 }
 function deficit(x,goal){
   const missing={};
-  for(const k of ['damage','round','sp','links']){
+  if(x.purged)missing.protect=1;
+  for(const k of ['damage','round','sp','links','start']){
     if(k==='damage'&&goal.faster&&x.kill&&x.kill<goal.turn)continue;
     if(goal[k]&&k!=='damage'&&x.turn!==goal.turn)missing[k]=goal[k];
     else if(x[k]<goal[k])missing[k]=goal[k]-x[k];
@@ -69,20 +74,19 @@ function deficit(x,goal){
 }
 function rank(x,goal){
   const gap=deficit(x,goal);
-  return Object.keys(gap).reduce((n,k)=>n+gap[k]/goal[k],0);
+  return Object.keys(gap).reduce((n,k)=>n+(k==='protect'?1:gap[k]/goal[k]),0);
 }
-function valid(e,v,n){
-  return (e.fixed||v.native16)&&(!v.kill||v.kill%2===1)&&complete(v,n);
-}
-function screen(e,k,turns,j){
+function screen(e,k,turns,j,goal){
   const x=rows(k,turns),z=k.evaluate(x,true);
   if(!z||z.invalid||z.debt||z.death||(z.kill&&z.kill%2!==1)||
     (!e.fixed&&z.openingGauge<1000&&!(z.kill&&z.kill<7)))return;
   const total=screenScore(z,turns.length*2-1);
-  if(e.fixed)return {...point(e.T.simulate(k.restore(x)),j),total,kill:z.kill};
+  if(e.fixed)return {...point(e.T.simulate(k.restore(x)),j,goal),total,kill:z.kill};
   const h=Math.min(j,z.trace.length-1),t=z.trace[h];
   return {turn:t.t,damage:t.sum-t.enemyTick,round:t.damage-t.enemyTick,sp:t.start-t.spend,
-    links:t.links-(z.trace[h-1]?.links??0),total,kill:z.kill};
+    links:t.links-(z.trace[h-1]?.links??0),total,kill:z.kill,
+    ...(goal.start!==undefined?{start:t.start}:{}),
+    ...(goal.protect?{purged:z.trace.some(r=>r.dispel?.u<goal.turn&&!!(r.dispel.mask&(1<<(goal.protect-1))))}:{})};
 }
 function compare(a,b){
   return a.loss-b.loss||(a.kill||99)-(b.kill||99)||b.total-a.total;
@@ -90,19 +94,23 @@ function compare(a,b){
 // Work backwards from the burst. Keep a second route with spare SP for the
 // suffix. Always resimulate from T1: moving a buff can change the suffix itself.
 function search({e,excluded},p,data,goal,budget){
-  const k=e.prepare(p),j=goal.turn>>1,seen=new Set(),top=[];
-  const baseKey=inputKey(data);
+  const configs=variants(e,p,data).map(a=>({...a,k:e.prepare(a.p)}));
+  const j=goal.turn>>1,seen=new Set(),top=[];
   let computed=0;
   function consider(turns){
-    const key=exact(baseKey,turns);
-    if(seen.has(key))return;
-    seen.add(key);
-    if(excluded.has(key))return;
-    if(turns!==data.turns)computed++;
-    const x=screen(e,k,turns,j);
-    if(!x)return;
-    const node={turns,...x,loss:rank(x,goal)};
-    top.push(node);
+    let node;
+    for(const config of configs){
+      if(computed>=budget)break;
+      const key=exact(config.base,turns);
+      if(seen.has(key)||excluded.has(key))continue;
+      seen.add(key);
+      if(turns!==data.turns||config.data!==data)computed++;
+      const x=screen(e,config.k,turns,j,goal);
+      if(!x)continue;
+      const next={config,turns,...x,loss:rank(x,goal)};
+      if(!node||compare(next,node)<0)node=next;
+    }
+    if(node)top.push(node);
     return node;
   }
   const base=consider(data.turns);
@@ -143,10 +151,10 @@ function search({e,excluded},p,data,goal,budget){
   // A fast score alone is never a result. Reject even an equal-total mismatch
   // in target-turn damage, chain, SP or the round-trip input.
   for(const x of [...top,base]){
-    const d={...data,turns:x.turns},q=e.validateNew(e.decode(d));
+    const d={...x.config.data,turns:x.turns},q=e.validateNew(e.decode(d));
     const encoded=e.encode(q);
-    if(inputKey(encoded)!==baseKey||json(encoded.turns)!==json(d.turns))continue;
-    const v=e.T.simulate(q),at=point(v,j);
+    if(inputKey(encoded)!==x.config.base||json(encoded.turns)!==json(d.turns))continue;
+    const v=e.T.simulate(q),at=point(v,j,goal);
     if(!valid(e,v,d.turns.length)||x.kill!==v.kill||x.total!==v.total-v.turns.at(-1).secondTick||
        Object.keys(at).some(key=>x[key]!==at[key]))continue;
     replay(e,q,v);
@@ -154,4 +162,4 @@ function search({e,excluded},p,data,goal,budget){
   }
   throw Error('起點與完整重播不一致');
 }
-module.exports={changes,point,valid,search};
+module.exports={changes,point,search};

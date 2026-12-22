@@ -1,19 +1,22 @@
 # 潮汐 AI 排軸入口
 
-根目錄、Node.js 24。先 `node tools/tide.cjs status`，下文省略 `node tools/tide.cjs`。全新或技能未知的王先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `boss-init --id 新ID` 開始。只模擬，不操作遊戲。AI 選目標、假設與預算；本機負責組裝、去重、驗證、入庫與離線頁。只讀單行摘要，勿掃 JSON、HTML、整庫或逐軸呼叫。重查 status、progress、cause、reverse、explore 可加 `--since 上次cursor` 縮短相同輸出。
+根目錄、Node.js 24。先 `node tools/tide.cjs status`，下文省略 `node tools/tide.cjs`。全新或技能未知的王先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `boss-init --id 新ID` 開始。只模擬，不操作遊戲。AI 選目標、假設與預算；本機負責組裝、去重、驗證、入庫與離線頁。只讀單行摘要，勿掃 JSON、HTML、整庫或逐軸呼叫。重查 status、progress、cause、constraint、reverse、explore 可加 `--since 上次cursor`。
 
 ## 先選一條指令
 
-當期水王預設 T13、雙 ET、全致命。可加 `--target 15` 或 `--et 1`。下列 ID 僅示範 water-001，換季用本期有效 ID。前三條省略 `--id` 自動選種，保留配裝，細節見 [戰術分析](README.md#戰術分析)。
+當期水王預設 T13、雙 ET、全致命。可加 `--target 15` 或 `--et 1`。下列 ID 僅示範 water-001，換季用本期有效 ID。前四條省略 `--id` 自動選種，細節見 [戰術分析](README.md#戰術分析)。
 
 | 目的 | 指令 | 只看這些 |
 |---|---|---|
 | 哪個決策影響最大 | `cause --limit 2` | 單項改動後減原軸：net 總差、now 當輪、later 後續、peak 最大差異輪；blocked 是不可行原因。唯讀。可限 `--id F680 --turn 11 --slot 8 --kind skill` |
+| 戰前效果是否必要 | `constraint --id F501` | 唯讀，固定原軸。看 best、required、trigger（逐人門檻）、payment（減費來源）、blocked。可加 `--turn 15 --start 23 --protect 3` 限開場 SP 下限、該輪前第 3 格免遭水壓驅散；reverse 也可用 |
 | 指定回合要達到什麼 | `reverse --turn 11 --damage 38000000000 --sp 10` | 從目標往前調整，從 T1 重播。damage 我方結算累計、round 當輪我方傷害、sp 預付後餘額、links 當輪連鎖，皆為下限。省略 damage 預設擊殺或刷新 T15，只求資源用 `--damage 0`。看 met、missing、edits、id |
 | 換人、找有潛力的組合 | `explore --slots 4,5 --limit 3` | 水王同條件跨隊重組，每組同預算。看 core、id、peak（相對原軸最佳輪與差值）、focus（指定輪傷害差、餘 SP、連鎖）、life 最低血量百分比。加 `--turn 11` 或 `--offset 3`。unseen 限當期選種池 |
 | 大批搜尋 | `hunt --budget 300000` | 看 trend、best、gap、record。可加 `--seeds F680,F1002`（最多 8 條）或 T13 `--groups 3 --offset 0` 分未擊殺隊。`--turn 11` 偏重特定輪 |
 | 已有組合假設 | `mix --seeds F680,F1002 --take "1:position+order,11:skills"` | A 取 B 欄位，支援 `1-5:all`、`13:hero`、`team:4+5`、`|` 多組。省略 take 自動測；加 `--budget 2500` 續搜。需要差異才用 compare |
 | 累計深搜／嚴格新軸 | `solve --seeds A,B --mode auto --workers 2 --budget 10000` 或 `challenge --target 13 --rounds 30 --budget 2500` | solve 增加每軸上限續跑。challenge 每輪一條，`node tools/history.cjs audit --id 批次ID`；只稱可查紀錄內未見，私人指紋不隨 Git 移轉 |
+
+水王 `hunt`、`solve --mode auto`、`reverse`、`explore` 自動比較已建模的戰前開關（目前僅魔法革新者自身防護罩），改動見 effects。無須逐組問 AI。required 只對固定排軸與目標成立；未達標才換動作、陣容或核對機制。
 
 ## 記錄與配裝
 
