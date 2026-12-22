@@ -96,10 +96,11 @@ test('a disabled representative and a disabled F seed remain replayable on an is
   assert.equal(cli('success').historicalWins,12);
   assert.equal(cli('restore --id R16').current.id,'R16');
   assert.equal(cli('invalidate --id F680').invalid,true);
-  assert.notEqual(cli('best','tide').top[0].id,'F680');
+  // F680 belongs to the historical dual-24 pool, not the new default.
+  assert.notEqual(cli('best --tier both','tide').top[0].id,'F680');
   assert.throws(()=>cli('solve --seeds F680 --budget 1','tide'));
   assert.equal(cli('verify --id F680').ok,true);
   assert.equal(cli('restore --id F680').invalid,false);
-  assert.equal(cli('best','tide').top[0].id,'F680');
+  assert.equal(cli('best --tier both','tide').top[0].id,'F680');
   assert.equal(cli('success').invalid.length,0);
 });

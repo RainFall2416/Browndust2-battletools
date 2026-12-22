@@ -8,6 +8,13 @@
 
 根目錄、Node.js 24。先 `node tools/tide.cjs status`，下文省略 `node tools/tide.cjs`。全新或技能未知的王先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `boss-init --id 新ID` 開始。只模擬，不操作遊戲。AI 選目標、假設與預算；本機負責組裝、去重、驗證、入庫與離線頁。只讀單行摘要，勿掃 JSON、HTML、整庫或逐軸呼叫。重查 status、progress、cause、constraint、reverse、explore 可加 `--since 上次cursor`。
 
+## 省 Token 的決策流程
+
+- 監看本線先用 `loop-status --target 13 --brief`（或 15），下次加 `--since 上次cursor`。unchanged 就不展開。next 是建議，monitor 讓本機續算，stopped 先查停機原因，inspect 看完整錯誤。不要為讀摘要喚起第二個搜尋。只在需要查 PID、各策略統計、配裝或異常時移除 `--brief`。
+- 短測先用 `hunt --target 13 --budget 12000 --brief`。best 對應 batchGap，gap 與 improved 以相同條件的全期最佳為準。verified 是通過重播的局部改善次數。T15 gap 以嚴格超越原紀錄為準。預設自動分配，測單一假設才加 `--phase local`、`splice`、`burst` 或 `range`，分別偏重微調、拼接、爆發轉移、廣域變異。phase 控制搜尋模式，仍有共用的起始片段與擾動。
+- 需要推演時先用 `cause --brief --id 本期有效編號`。up 是可能改善的改動，risk 是更動後損失大的操作，trade 是換取餘 SP 的代價，blocked 是常見失敗原因。缺欄表示沒有對應樣本。保留 risk，先試 up，再評估 trade。若 next 提示 constraint、explore、mix，先看原因與候選編號，依下表調整。實驗前先按下方規範停本線。
+- water-v1 的 T13 與 T15 快算共用水王 `src/raid15.js`，`src/raid13.js` 用於舊短軸重播。兩者都在版本鎖內。新首領依建檔技能選引擎，不直接改寫舊模型。
+
 ## 先選一條指令
 
 當期水王預設 T13、雙 ET、全致命。可加 `--target 15` 或 `--et 1`。下列 ID 僅示範 water-001，換季用本期有效 ID。前四條省略 `--id` 自動選種，細節見 [戰術分析](README.md#戰術分析)。
@@ -39,10 +46,12 @@ Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.
 Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --workers 8 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
 ```
 
-- 低頻核對 running、pid、batches、last、busyRetries、expired、實算增量和全期 trend。jobs、pending 可為進行中工作。連兩批未突破自動輪換 splice、burst、range。換組後 last.gap、gain 或新增 F 不能代替全期 improved。重查用 `loop-status --since 上次cursor`，unchanged 不展開。
-- `loop` 預設每連續 6 批全期未改善自動介入一次，改善後重新計數。可用 `--intervene N`（至少 2）改間隔，0 關閉串聯。全程本機執行，不逐批呼叫 AI。cause 交替分析領先軸和當批最佳，優先取正收益，否則挑敏感輪。reverse 用 `--focus` 給該輪三份權重，維持原擊殺或刷新目標。explore 從倒推結果輪換兩格、每次最多兩隊。下一批優先試倒推軸、換隊總分最佳及焦點輪有增益的候選，之後恢復輪換。T15 維持原等級。
+- 低頻核對 running、batches、busyRetries、expired、實算增量和全期 trend。jobs、pending 可為進行中工作。自動選種在 T5、T7、T9、T11 比較累積傷害、下一輪 SP、存活與冷卻，保留互有優勢的種子。指定 seeds 或 groups 尊重原選種。連兩批未突破提高拼接、爆發與廣域探索占比，同條件依歷批驗證收益調整各模式預算。換組後 last.gap、gain 或新增 F 不能代替全期 improved。重查用 `loop-status --since 上次cursor`，unchanged 不展開。
+- `loop` 預設每連續 6 批全期未改善自動介入一次，改善後重新計數。可用 `--intervene N`（至少 2）改間隔，0 關閉串聯。全程本機執行，不逐批呼叫 AI。cause 交替分析領先軸和當批最佳，從全部可行改動優先取正收益，否則交替考慮 SP 交換與敏感輪。reverse 用 `--focus` 給該輪三份權重，維持原擊殺或刷新目標。explore 從倒推結果輪換兩格、每次最多兩隊。下一批優先試倒推軸、換隊總分最佳及焦點輪有增益的候選，之後恢復輪換。T15 維持原等級。
 - 低頻看 tactic 的 cycle、stage、focus、net、reverse、team。net 為單項改動差，負值代表原決策重要。verified 是換隊通過數，computed 是額外倒推與換隊快算，兩者不計入 hunt 統計。busy 表示鎖忙跳過。連兩次介入仍停滯、同一焦點反覆出現或無可用換隊時，AI 再檢查 constraint、改 ET、換種或 mix，記錄假設與結果。另開試驗或收到暫停要求先 `loop-stop --target 13`（或 15），確認本批寫完已停，不動另一線。遵守各自執行緒上限，試驗後未達標恢復本線。換季先停兩邊。
 - T15 超過啟動時有效基準或更早擊殺就停；T13 在 T13 或更早擊殺才停。T15 刷新不影響 T13。另可在完整枚舉或有可驗證排除依據時停止，列出允許範圍、覆蓋、依據、有效最佳號碼。重複、停滯、單隊用盡均不足以證明。
 - pageRetry 有檔名和錯誤碼時，先核對首領庫，暫停重新整理 HTML，繼續搜尋，勿重送。解除占用後 `node tools/history.cjs build`、`node tools/history.cjs check`。詳見 [README](README.md)。
+
+要比較版本才跑 `node tools/benchmark.cjs --brief`，預設單執行緒、T13 與 T15 各四批，每批 12,000 提案。僅適用當期 water-001。詳細口徑見 [搜尋基準](docs/search-benchmark.md)。勿將抽樣改善當成破紀錄。
 
 固定單體無弱點、無屬性新王可用 `boss-team --id 新ID --file private/boss-script.json --budget 12`，只給本期模型，省略 team、seeds。依 next 加 `--from P號`，核對 comparison、配裝及實測，boss-probe 通過才鎖隊。墨菲亞動態召喚、自毀、五屬輪替與無屬性多部位尚未支援，保留研究資料，不可當單體或沿用水王。封存與 HTML 不上傳。

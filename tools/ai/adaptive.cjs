@@ -1,6 +1,7 @@
 'use strict';
 const {json,hash}=require('./catalog.cjs');
 const {inputKey}=require('./store.cjs');
+const {checkpoints,phases}=require('./strategy.cjs');
 
 // Only for allocating search effort among verified parents. Never prune an
 // unseen candidate just because its damage or an observed trace is the same.
@@ -10,7 +11,7 @@ function observe(e,c){
     t.boss,t.clear,t.purged,t.rows.map(r=>[r.i,r.hp,r.shield,r.cd,r.purged,r.pressureCount,
       r.live,r.auras?.map(a=>[a.skill,a.targets,a.end])])]);
   const state=hash([inputKey(c.data),c.data.turns.map(t=>[t[0],t[3]]),turns]);
-  return {id:c.id,total:c.total,state,damage:c.meta.damage,sp:v.turns.map(t=>t.start-t.spent),
+  return {id:c.id,total:c.total,state,points:checkpoints(v.turns),damage:c.meta.damage,sp:v.turns.map(t=>t.start-t.spent),
     life:Math.min(...v.turns.flatMap(t=>t.rows.map(r=>Math.min(r.hp,r.hpAfterHit??r.hp)/r.maxHp))),
     roster:c.data.units.map(u=>u[0]),turns:c.data.turns};
 }
@@ -50,7 +51,7 @@ function fragments(a,pool,focus){
   const cheap=list.filter(x=>x.sp>0).sort((x,y)=>y.sp-x.sp||y.gain-x.gain);
   return [...new Set([...ranked.slice(0,24),...cheap.slice(0,12)])];
 }
-const phases=['local','splice','burst','range'];
+
 function choosePhase(s,offset){
   const next=(offset+Math.floor(s.stale/8))%phases.length;
   if(s.phase!==undefined&&s.phase!==next)s.switches++;

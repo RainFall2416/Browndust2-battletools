@@ -9,12 +9,18 @@ function begin(db,{target,et,tier,grades},leader){
   const flags=db.prepare('SELECT uid FROM replay_flag ORDER BY uid').all();
   const scope=hash([target,et,tier,grades,flags]);
   const read=()=>db.prepare('SELECT * FROM search_trend WHERE scope=?').get(scope);
+  db.exec('CREATE TABLE IF NOT EXISTS search_strategy(scope TEXT PRIMARY KEY,history TEXT)');
+  const history=()=>JSON.parse(db.prepare('SELECT history FROM search_strategy WHERE scope=?').get(scope)?.history||'{}');
   const old=read();
   const stale=old&&old.total===leader.total&&old.kill===leader.kill?old.stale:0;
   const strategy=stale<2?'local':['splice','burst','range'][(stale-2)%3];
-  return {strategy,stale,finish(best){
+  return {strategy,stale,high:{kill:leader.kill,total:leader.total},history:history(),finish(best,counts){
     return transaction(db,()=>{
       const previous=read();
+      if(counts&&Object.keys(counts).length){
+        const updated=require('./strategy.cjs').learn(history(),counts);
+        db.prepare('INSERT OR REPLACE INTO search_strategy VALUES(?,?)').run(scope,JSON.stringify(updated));
+      }
       // Do not regress when another hunt finished between sampling and save.
       let high=leader;
       if(previous&&better(previous.kill,previous.total,high.kill,high.total))high=previous;

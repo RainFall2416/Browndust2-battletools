@@ -15,9 +15,12 @@ function intervene(info,run,stop){
     return run(cmd,...args);
   }
   const cause=step('cause','--limit',6,...(n%2?['--id',info.last.best]:[]));
-  const positive=cause.top.filter(x=>x.net>0);
-  const list=positive.length?positive:cause.top;
-  const impact=list[n%Math.max(1,list.length)];
+  const list=cause.top;
+  const {up,risk,trade}=cause.signals??require('./strategy.cjs').signals(list);
+  const impact=up??(n%2===0?trade:null)??list[n%Math.max(1,list.length)];
+  summary.reason=up?'gain':impact&&impact===trade?'sp':'sensitive';
+  summary.risk=risk?.turn;
+  summary.blocked=cause.blocked?.[0]?.[0];
   const focus=impact?.turn??info.turn;
   Object.assign(summary,{seed:cause.seed,focus,net:impact?.net});
   if(stop())return;

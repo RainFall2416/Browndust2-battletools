@@ -72,6 +72,9 @@ test('one shared budget, exact accounting, verified improvements and human numbe
     assert.throws(()=>run('hunt '+opt));
   const r=run('hunt --budget 18001 --workers 2 --random 227 --seeds F680,F1096');
   assert.equal(r.computed+r.hits+r.blocked+r.duplicates,18001);
+  const phases=Object.values(r.efficiency.counts);
+  for(const [key,value] of [['computed',r.computed],['tried',18001],['verified',r.verified]])
+    assert.equal(phases.reduce((s,x)=>s+x[key],0),value);
   const progress=run('progress');
   assert.equal(progress.computed,r.computed);
   assert.equal(progress.skipped,r.hits+r.blocked);
@@ -83,6 +86,8 @@ test('one shared budget, exact accounting, verified improvements and human numbe
   for(const {id} of saved)verifyPlan(e,get(ctx.db,id),ctx.m);
   assert.equal(ctx.db.prepare('SELECT count(*) n FROM seen WHERE owner IS NOT NULL').get().n,0);
   const auto=run('hunt --budget 2201 --workers 1 --random 7 --turn 11 --et 1');
+  assert.equal(auto.efficiency.fronts.length,4);
+  assert(auto.efficiency.fronts.every(n=>n>0));
   assert.equal(auto.tier,'primary');
   assert(auto.prepared>0);
   const {p}=verifyPlan(e,get(ctx.db,auto.best),ctx.m);
@@ -102,7 +107,9 @@ test('one shared budget, exact accounting, verified improvements and human numbe
     assert(group.gain>=0);
     verifyPlan(e,get(ctx.db,group.best),ctx.m);
   }
-  const later=run('hunt --groups 1 --offset 3 --budget 300 --random 55');
+  const later=run('hunt --groups 1 --offset 3 --budget 300 --random 55 --phase burst');
+  assert.deepEqual(Object.keys(later.efficiency.counts),['burst']);
+  assert.throws(()=>run('hunt --budget 20 --phase typo'));
   assert(grouped.groups.every(g=>names(g.best)!==names(later.best)));
   const undone=Buffer.alloc(32,42);
   ctx.db.prepare('INSERT INTO seen VALUES(?,NULL)').run(undone);

@@ -4,7 +4,8 @@ const {check,hash,read}=require('./catalog.cjs');
 const {get,engine,seed}=require('./store.cjs');
 const {observe,fragments,phases}=require('./adaptive.cjs');
 const {solve}=require('./solve.cjs');
-const version=hash(['./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
+const strategy=require('./strategy.cjs');
+const version=hash(['./strategy.cjs','./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
 
 function selection(ctx,et,requested,groups,target,record,readonly=false){
   const {db,m}=ctx;
@@ -134,6 +135,8 @@ function split(n,total){
   return Array.from({length:n},(_,i)=>Math.floor(total/n)+(i<total%n?1:0));
 }
 async function hunt(ctx,o){
+  const started=performance.now();
+  check(o.phase===undefined||phases.includes(o.phase),'phase 請用 local、splice、burst 或 range');
   const {target=13,budget=300000,workers=Math.min(require('node:os').availableParallelism(),budget>=40000?4:2),et=2,seeds=[],random=randomInt(0x100000000)}=o;
   check(ctx.m.engine==='water-v1','hunt 目前限定 water-v1');
   check(target===13||target===15,'hunt 支援 T13、T15');
@@ -154,8 +157,11 @@ async function hunt(ctx,o){
   const hp=ctx.m.event.boss.hp;
   const goal=target===15&&record?record.total+1:hp;
 
-  const policies=anchors.map((a,i)=>({version,focus,offset:(random+i)%phases.length,
-    ...(trend.stale>=2?{prefer:trend.strategy}:{}),
+  const fronts=!teams&&!seeds.length?strategy.diversify(choices,anchors,focus,random):undefined;
+  const weights=strategy.weights(trend.history,trend.stale);
+  const schedule=o.phase?[o.phase]:strategy.schedule(weights);
+  const policies=anchors.map((a,i)=>({version,focus,offset:(random+i)%schedule.length,
+    schedule,high:trend.high,
     pieces:fragments(a,choices,focus)}));
   const budgets=teams?split(teams.length,budget).flatMap((n,i)=>split(teams[i].seeds.length,n)):split(anchors.length,budget);
   check(budgets.every(n=>n>0),'請提高分組總預算');
@@ -170,10 +176,16 @@ async function hunt(ctx,o){
       tested:runs.reduce((n,r)=>n+r.computed+r.duplicates,0),
       ...(best?{best:label(best.best),gap:best.gap,gain:best.total-rows[0].total}:{})};
   });
-  const progress=trend.finish(best);
+  const counts=strategy.collect(results);
+  const progress=trend.finish(best,counts);
   progress.gap=Math.max(0,goal-progress.best);
-  return {random,tier,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
-      anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed:sum('computed')-hits-blocked,duplicates:sum('duplicates'),merged,
+  const elapsedMs=Math.max(1,Math.round(performance.now()-started));
+  const computed=sum('computed')-hits-blocked;
+  const efficiency={elapsedMs,perSec:Math.round(computed*1000/elapsedMs),
+    verifiedPerMillion:computed?Math.round(sum('verified')*1e6/computed):null,
+    fronts,weights:o.phase?undefined:weights,counts};
+  return {random,tier,efficiency,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
+      anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed,duplicates:sum('duplicates'),merged,
     hits,blocked,probes:sum('probes'),switches:sum('switches'),grafts:sum('grafts'),
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),
     ...(results.some(r=>r.status==='busy'||r.status==='cached')?{idle:results.filter(r=>['busy','cached'].includes(r.status)).length}:{}),

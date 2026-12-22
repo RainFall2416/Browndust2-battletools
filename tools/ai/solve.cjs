@@ -108,7 +108,8 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
   const counters=['hits','blocked','probes','switches','grafts','graftValid','verified'];
   for(const key of counters)s[key]??=0;
   const before={...s};
-  const report=status=>({seed:ref,job:id,status,attempted:s.attempted,computed:s.evaluated-before.evaluated,
+  const byPhase={};
+  const report=status=>({byPhase,seed:ref,job:id,status,attempted:s.attempted,computed:s.evaluated-before.evaluated,
     duplicates:s.attempted-before.attempted-(s.evaluated-before.evaluated),screened:s.screened-before.screened,
     ...(policy?Object.fromEntries(counters.map(k=>[k,s[k]-before[k]])):{}),
     best:s.bestId,effects:s.effects,kill:s.bestKill,total:s.best,record:s.record,gap:(s.bestKill&&s.bestKill<seed.target?m.event.boss.hp:seed.needed)-s.best,won:!!s.won});
@@ -133,8 +134,13 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
       const count=Math.min(chunkSize,budget-s.attempted), batch=new Map();
       const rates=s.arms.map(([n,good])=>(good+1)/(n+4));
       const exploit=rates.indexOf(Math.max(...rates));
-      const phase=policy&&(policy.prefer&&Math.floor(s.attempted/chunkSize)%2===0
-        ?policy.prefer:adaptive.choosePhase(s,policy.offset));
+      const phase=policy?.schedule?.[(Math.floor(s.attempted/chunkSize)+policy.offset)%policy.schedule.length];
+      let metrics;
+      if(phase){
+        if(s.phase!==undefined&&s.phase!==phase)s.switches++;
+        s.phase=phase;
+        metrics=byPhase[phase]??={tried:0,computed:0,verified:0,wins:0};
+      }
       // Keep exploring under-sampled donors, but prefer splices with a track
       // record of clearing the SP, survival, cooldown and gauge checks.
       const promising=pieces.filter((_,i)=>s.stats[i][0]<12||s.stats[i][1]*5>=s.stats[i][0]);
@@ -186,6 +192,7 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
       s.attempted+=count;
       s.evaluated+=todo.length;
       const improvements=[];
+      const skipped=s.hits+s.blocked;
       for(const {config:{k,cache},turns,arm,key,source,donor} of todo){
         const hits=cache?.stats.hits;
         const x=rows(k,turns), z=cache?cache.evaluate(x):k.evaluate(x);
@@ -224,6 +231,12 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
       }
       if(policy)for(const key of ['hits','blocked','probes'])
         s[key]=before[key]+configs.reduce((sum,c)=>sum+c.cache.stats[key],0);
+      if(metrics){
+        metrics.tried+=count;
+        metrics.computed+=todo.length-(s.hits+s.blocked-skipped);
+        metrics.verified+=improvements.length;
+        if(improvements.length&&better(s.bestKill,s.best,policy.high.kill,policy.high.total))metrics.wins++;
+      }
       s.stale=improvements.length?0:s.stale+1;
       const {record}=await ask({improvements,checkpoint:s});
       if(record){s.won=true;s.record=record}
@@ -315,7 +328,7 @@ function lanes({seeds,random,budget,policies,budgets,workers}){
   return jobs.flatMap(({seed,budget,random,policy,count})=>Array.from({length:count},(_,lane)=>({
     seed,budget:Math.floor(budget/count)+(lane<budget%count?1:0),
     random:(random+Math.imul(lane,0x9e3779b1))>>>0,
-    policy:count===1?policy:{...policy,offset:(policy.offset+lane)%require('./adaptive.cjs').phases.length,
+    policy:count===1?policy:{...policy,offset:(policy.offset+lane)%(policy.schedule?.length??require('./adaptive.cjs').phases.length),
       pieces:policy.pieces.filter((_,i)=>i%count===lane)}
   })));
 }

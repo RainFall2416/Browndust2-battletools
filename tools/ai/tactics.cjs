@@ -57,6 +57,7 @@ function cause(ctx,o){
   impacts.sort((a,b)=>Math.abs(b.net)-Math.abs(a.net)||Math.abs(b.sp)-Math.abs(a.sp));
   const constraint=!kind&&!turn&&diagnose(ctx,o);
   return {tested,verified:impacts.length,top:impacts.slice(0,limit),
+    signals:require('./strategy.cjs').signals(impacts,v.kill),
     ...(constraint.required?{required:constraint.best}:{}),
     blocked:[...blocked].sort((a,b)=>b[1]-a[1]).slice(0,2)};
 }
@@ -216,6 +217,8 @@ function run(ctx,cmd,o){
   const excluded=new Set(db.prepare('SELECT exact FROM excluded_input').all().map(x=>x.exact));
   const info={...ctx,c,e,p,v,candidates,required,excluded};
   const result=({cause,reverse,explore,constraint:diagnose})[cmd](info,o);
-  return {season:m.id,seed:number(db,c),target,...result};
+  const header={season:m.id,seed:number(db,c),target};
+  if(o.brief&&result.signals)return {...header,...result.signals,blocked:result.blocked,required:result.required};
+  return {...header,...result};
 }
 module.exports={run,save};

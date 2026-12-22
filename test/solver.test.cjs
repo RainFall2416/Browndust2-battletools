@@ -215,13 +215,24 @@ test('new catalogue adds characters and items, new season replays independently 
   assert.equal(run('verify --id R1','history').plans,1);
   assert.throws(()=>run('turn --id R1 --turn 9'));
   const hit=run('hunt --random 1336229517 --budget 4000');
-  assert.equal(hit.record,'R2');
+  // Several improvements may be committed together in one worker checkpoint.
+  assert.match(hit.record,/^R[1-9]\d*$/);
+  const last=Number(hit.record.slice(1));
+  assert(last>=2);
   assert.equal(hit.kill,7);
   assert.equal(run('compare --seeds R1,R2').turns.length,4);
-  assert(run('verify --id R2','history').ok);
-  assert(run('success','history').current.over>current.over);
-  assert.equal(run('invalidate --id R2 --reason test','history').current.id,'R1');
-  assert.equal(run('restore --id R2','history').current.id,'R2');
+  let top=run('success','history').current;
+  assert.equal(top.id,hit.record);
+  for(let n=last;n>=2;n--){
+    assert(run('verify --id R'+n,'history').ok);
+    const prev=run('invalidate --id R'+n+' --reason test','history').current;
+    assert.equal(prev.id,'R'+(n-1));
+    assert.equal(prev.turn,7);
+    assert(prev.over<top.over);
+    top=prev;
+  }
+  assert.deepEqual(top,current);
+  for(let n=2;n<=last;n++)assert.equal(run('restore --id R'+n,'history').current.id,'R'+n);
   assert(!fs.readFileSync(path.join(tmp,'Tide-Failures.html'),'utf8').includes('"id":"F1"'));
   run('season-activate --id water-001');
   assert.deepEqual(run('status'),original);

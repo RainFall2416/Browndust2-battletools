@@ -129,7 +129,7 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
       info.computed+=z.computed;
       info.verified+=z.verified;
       info.last={turn:info.turn,elapsedMs:Date.now()-info.batchStarted,workers:z.workers,db:z.db,
-        best:z.best,over:z.over,gap:z.gap,verified:z.verified,record:z.record};
+        perSec:z.efficiency.perSec,counts:z.efficiency.counts,best:z.best,over:z.over,gap:z.gap,verified:z.verified,record:z.record};
       if(due(z.trend,interval)&&!stopped()){
         try{next=intervene(info,run,stopped)}
         catch(e){

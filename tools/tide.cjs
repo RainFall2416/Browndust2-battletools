@@ -6,9 +6,9 @@ const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
 const commands={
   'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
   'boss-team':'id file size budget random allow from',
-  loop:'target budget workers batches intervene', 'loop-status':'since', 'loop-stop':'target',
-  hunt:'target budget workers seeds turn et random groups offset',compare:'seeds',mix:'seeds take budget workers random',
-  cause:'id target et turn slot kind limit since',
+  loop:'target budget workers batches intervene', 'loop-status':'since brief target', 'loop-stop':'target',
+  hunt:'target budget workers seeds turn et random groups offset phase brief',compare:'seeds',mix:'seeds take budget workers random',
+  cause:'id target et turn slot kind limit since brief',
   constraint:'id target et turn start protect since',
   reverse:'id focus target et turn damage round sp links start protect budget since',
   explore:'id target et turn slots limit offset budget since',
@@ -22,10 +22,11 @@ function parse(argv){
   check(Object.hasOwn(commands,cmd),'請使用 '+Object.keys(commands).join(' / '));
   const keys=commands[cmd].split(' ').filter(Boolean);
   if(!cmd.startsWith('boss-')&&!['catalog-add','season-activate'].includes(cmd))keys.push('season');
-  const opts=Object.fromEntries(keys.map(key=>[key,{type:'string'}]));
+  const opts=Object.fromEntries(keys.map(key=>[key,{type:key==='brief'?'boolean':'string'}]));
   const {values,tokens}=parseArgs({args,options:opts,tokens:true});
   check(new Set(tokens.map(t=>t.name)).size===tokens.length,'參數不可重複');
   for(const [k,v] of Object.entries(values)){
+    if(k==='brief')continue;
     check(v.length>0,'不可留空 '+k);
     if(['target','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','batches','intervene','focus','size','groups','offset','slot','damage','round','sp','links','start','protect'].includes(k)){
       check(/^\d+$/.test(v)&&Number.isSafeInteger(+v),'需為正整數或零 '+k);
@@ -68,9 +69,19 @@ async function main(argv){
   const before=refresh?count():0;
   try{
     check(!ctx.frozen||!write,'封存庫只供查詢和重播，請先啟用或新建期別');
-    if(cmd==='loop-status')return delta(await require('./ai/loop.cjs').control(ctx,cmd,o),o.since);
+    if(cmd==='loop-status'){
+      const r=await require('./ai/loop.cjs').control(ctx,cmd,o);
+      if(o.target!==undefined){
+        check([13,15].includes(o.target),'target 13 或 15');
+        r.loops=r.loops.filter(l=>l.target===o.target);
+      }
+      return delta(o.brief?require('./ai/brief.cjs').status(r):r,o.since);
+    }
     if(cmd==='loop'||cmd==='loop-stop')return await require('./ai/loop.cjs').control(ctx,cmd,o);
-    if(cmd==='hunt')return await require('./ai/hunt.cjs').hunt(ctx,o);
+    if(cmd==='hunt'){
+      const r=await require('./ai/hunt.cjs').hunt(ctx,o);
+      return o.brief?require('./ai/brief.cjs').hunt(r):r;
+    }
     if(['cause','constraint','reverse','explore'].includes(cmd))return delta(require('./ai/tactics.cjs').run(ctx,cmd,o),o.since);
     if(cmd==='compare')return require('./ai/mix.cjs').compare(ctx,o);
     if(cmd==='mix'){

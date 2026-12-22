@@ -38,6 +38,10 @@ test('two independent CLI controllers share a single boss and finish without pen
   }
   const status=cli('loop-status');
   assert.equal(status.loops.length,2);
+  const brief=cli('loop-status --target 13 --brief');
+  assert.deepEqual(brief.loops.map(l=>l.target),[13]);
+  assert.equal(brief.loops[0].next,'stopped');
+  assert(cli('loop-status --target 13 --brief --since '+brief.cursor).unchanged);
   assert(!status.loops.some(s=>s.running));
   assert.equal(status.expired+status.jobs+status.pending,0);
   const resumed=cli('loop --target 15 --workers 2 --budget 1024 --batches 2');
