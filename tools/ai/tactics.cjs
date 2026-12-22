@@ -204,7 +204,7 @@ function run(ctx,cmd,o){
     check(id,'無有效種子');
     c=seed(db,id);
   }else if(!c||!readonly){
-    const pool=require('./hunt.cjs').selection(ctx,et,c?[c.id]:[],cmd==='explore'?1:0,target,record);
+    const pool=require('./hunt.cjs').selection(ctx,et,c?[c.id]:[],cmd==='explore'?1:0,target,record,readonly);
     candidates=pool.candidates;
     c??=seed(db,pool.leader.id);
   }
@@ -218,4 +218,4 @@ function run(ctx,cmd,o){
   const result=({cause,reverse,explore,constraint:diagnose})[cmd](info,o);
   return {season:m.id,seed:number(db,c),target,...result};
 }
-module.exports={run};
+module.exports={run,save};

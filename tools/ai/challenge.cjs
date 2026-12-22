@@ -45,7 +45,8 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
   const {db,m}=ctx;
   setup(db);
   const fixed=m.engine==='fixed-v1';
-  seeds??=best(db,m,{target:13,tier:fixed?'fixed':require('./refinement.cjs').tier(m),et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
+  if(!seeds&&!fixed)require('./baseline.cjs').prepare(ctx);
+  seeds??=best(db,m,{target:13,tier:fixed?'fixed':'primary',et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
   check(seeds.length>0&&new Set(seeds).size===seeds.length&&seeds.length<=16,'需 1～16 個不同種子');
   const e=engine(ctx), {history,layouts}=known(ctx,e);
   const pool=seeds.map(id=>{

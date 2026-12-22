@@ -122,6 +122,8 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
       next=undefined;
       info.cycle++;
       info.trend=z.trend;
+      info.tier=z.tier;
+      if(z.prepared)info.prepared=(info.prepared||0)+z.prepared;
       info.batches++;
       info.proposals+=z.computed+z.duplicates+z.hits+z.blocked;
       info.computed+=z.computed;

@@ -7,9 +7,10 @@ const engineFiles=['battle','book','names','planner','squad','sixteen','teams','
   .concat('src/runtime.cjs','tools/raid-search.cjs','tools/raid-review.cjs','history/data.js','history/core.js',
     ...fs.readdirSync(path.join(root,'history/models')).sort().map(n=>'history/models/'+n));
 function lock(dir,catalogHash){
-  const engine=parse(path.join(dir,'season.json')).engine;
+  const {engine,refinement}=parse(path.join(dir,'season.json'));
   const modules=engine==='fixed-v1'?[...engineFiles,'tools/ai/fixed.cjs']:
-    parse(path.join(dir,'season.json')).refinement==='single24'?[...engineFiles,'tools/ai/refinement.cjs']:engineFiles;
+    refinement==='single24'?[...engineFiles,'tools/ai/refinement-v1.cjs']:
+    refinement==='ring24'?[...engineFiles,'tools/ai/refinement-v1.cjs','tools/ai/refinement.cjs']:engineFiles;
   return {catalog:catalogHash,engine:hash(modules.map(name=>read(path.join(root,name)))),
     inputs:Object.fromEntries(files.map(file=>[file,hash(read(path.join(dir,file)))]))};
 }
@@ -166,14 +167,16 @@ function best(db,m,{target,tier,et,crit,limit=3}){
   }
   return result;
 }
-function engine({m,pinned}){
+function engine(ctx){
+  if(ctx.adapter)return ctx.adapter;
+  const {m,pinned}=ctx;
   const cat=catalog(m.catalog);
   try{
     check(cat.digest===pinned.catalog,'圖鑑鎖定版本不符');
     require('../../src/runtime.cjs').use(cat.load(m.event));
   }finally{cat.db.close()}
   const e=m.engine==='fixed-v1'?require('./fixed.cjs').adapter(m):
-    require('./refinement.cjs').water({...require('../raid-search.cjs'),...require('../raid-review.cjs')});
+    require('./refinement.cjs').water({...require('../raid-search.cjs'),...require('../raid-review.cjs')},m.refinement);
   const finish=require('../../history/finish.js'),raw=e.T;
   e.T={...raw,simulate:p=>finish(raw.simulate(p),p)};
   if(e.fixed){
@@ -190,6 +193,6 @@ function engine({m,pinned}){
       return k;
     };
   }
-  return e;
+  return ctx.adapter=e;
 }
 module.exports={open,engine,best,get,seed,insert,goal,lock,inputKey,exact,route,deck};

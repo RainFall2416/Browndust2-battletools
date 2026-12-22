@@ -76,7 +76,7 @@ function team(db,{file,id,size=8,budget=12,random=1,allow,from}){
   check(size>=1&&size<=8&&budget>=1&&budget<=64&&random<=0xffffffff,'size 1～8，budget 1～64，random 為 uint32');
   const cat=catalog(spec.catalog);
   const allowed=allow?.split(',');
-  const scope=hash([spec,cat.digest,size,allowed?.slice().sort(),3]);
+  const scope=hash([spec,cat.digest,size,allowed?.slice().sort(),4]);
   try{
     require('../../src/runtime.cjs').use(cat.load({boss:spec.boss,skillIds:[],collection:{atk:0,matk:0,hp:0,prop:0,rate:0},fixedId:id}));
   }finally{cat.db.close()}

@@ -20,7 +20,7 @@ function expand(c,m){
   }
   const {T}=require('../raid-search.cjs');
   const raw=require('../raid-review.cjs');
-  const p=T.clean(c.data.primary===undefined?raw.decode(c.data):require('./refinement.cjs').water({...raw,T}).decode(c.data));
+  const p=T.clean(c.data.primary===undefined?raw.decode(c.data):require('./refinement.cjs').water({...raw,T},m.refinement).decode(c.data));
   const {id,target,total,needed,kill,rule,meta}=c;
   const {damage}=meta;
   const from=meta.seed||meta.parent;

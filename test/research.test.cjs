@@ -144,10 +144,16 @@ test('draft a first roster without history, explore replacements and require rea
   const draft=JSON.parse(fs.readFileSync(path.resolve(root,first.file),'utf8'));
   const main=first.top[0].carries[0];
   for(const u of draft.team)assert.deepEqual(u.equipment.map(e=>e.override),
-    u.name===main?[24,23,23,24,24]:[23,23,23,23,23]);
+    u.name===main?[23,23,23,24,23]:[23,23,23,23,23]);
   const raised=structuredClone(draft);
   raised.team.find(u=>u.name!==main).equipment[0].override=24;
   assert.throws(()=>send('boss-probe',raised),/主輸出/);
+  const old=structuredClone(draft);
+  old.team.find(u=>u.name===main).equipment[4].override=24;
+  assert.throws(()=>send('boss-probe',old),/毒蛇之手/);
+  const missing=structuredClone(draft);
+  missing.team.find(u=>u.name===main).equipment[3].override=23;
+  assert.throws(()=>send('boss-probe',missing),/缺少主輸出/);
   const probe=send('boss-probe',draft);
   assert.equal(probe.ready,false);
   assert.deepEqual(probe.missing,[1]);

@@ -1,5 +1,11 @@
 # 潮汐 AI 排軸入口
 
+## 啟動求解器前先套用
+
+**全隊只有一件「毒蛇之手」24 分，其餘一般裝備全部 23 分。** 包含主輸出的武器與手部、次輸出的毒蛇之手。純輔助的魔獸裝維持固定分數，不占這一件的額度。
+
+先 `node tools/tide.cjs status`。新搜尋用 `node tools/tide.cjs hunt --target 13 --budget 300000`（T15 改 `--target 15`），不帶舊 `--seeds`、`--tier both` 或 `--tier weapon`。`loop` 與 `solve` 自動選種也使用這套預設。首次由本機比較兩名輸出配戴 24 分毒蛇的結果，查榜用 `--tier primary`。新王試組與復刻同規則。僅在使用者指定續搜原軸、核對舊紀錄或已有完整同回合紀錄鎖定配裝時沿用原等級。
+
 根目錄、Node.js 24。先 `node tools/tide.cjs status`，下文省略 `node tools/tide.cjs`。全新或技能未知的王先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `boss-init --id 新ID` 開始。只模擬，不操作遊戲。AI 選目標、假設與預算；本機負責組裝、去重、驗證、入庫與離線頁。只讀單行摘要，勿掃 JSON、HTML、整庫或逐軸呼叫。重查 status、progress、cause、constraint、reverse、explore 可加 `--since 上次cursor`。
 
 ## 先選一條指令
@@ -22,7 +28,7 @@
 
 - `status.current` 為有效最佳。先縮短實際 kill，同回合再提高溢傷，僅計至我方結算。target 是軸長。已有 T13 停止 T15。T15 指定 `hunt --target 15 --turn 15 --budget 300000 --workers 4`，鎖原等級，只取相同等級片段。
 - 只把首殺或嚴格刷新且 `node tools/history.cjs verify --id R號` 通過的新增 R 稱為紀錄。water-001 保留 R1～R16。其餘完整重播用 F 號；added、verified、met、gain、kills 各有不同含義。只回報條件、結果、編號、差額、驗證。必要時用 `turn --id F號 --turn 13` 或 `node tools/history.cjs success`（byTurn）、`failures`、`number --id UID`、`export --id F號`。可指定 `--season 期別`。失效資料僅供核對，使用者指定才 invalidate 或 restore，見 [歷史操作](history/README.md)。
-- 主輸出武器、毒蛇之手、手部 24，甲與頭 23；次輸出五件 23，飾品毒蛇之手。純輔助魔獸裝另計。極長時間無法縮短 T 且使用者明確授權本期才可升裝。water-001 僅 T13 已獲准，換季不延續。同 T 刷溢傷保持原等級，優先從破紀錄 R 號續搜。R16 僅有面板，禁止拿對照配裝當原裝。
+- 升裝須經使用者明確授權，舊授權不套用於新搜尋。同 T 刷溢傷保持原等級。R16 僅有面板，禁止拿對照配裝當原裝。
 
 ## 跑到達標
 

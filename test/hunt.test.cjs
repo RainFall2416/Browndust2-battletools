@@ -83,6 +83,11 @@ test('one shared budget, exact accounting, verified improvements and human numbe
   for(const {id} of saved)verifyPlan(e,get(ctx.db,id),ctx.m);
   assert.equal(ctx.db.prepare('SELECT count(*) n FROM seen WHERE owner IS NOT NULL').get().n,0);
   const auto=run('hunt --budget 2201 --workers 1 --random 7 --turn 11 --et 1');
+  assert.equal(auto.tier,'primary');
+  assert(auto.prepared>0);
+  const {p}=verifyPlan(e,get(ctx.db,auto.best),ctx.m);
+  const normal=p.units.flatMap(u=>u.equipment).filter(x=>!e.T.battle.items.get(x.id).fixedRef);
+  assert.deepEqual(normal.filter(x=>x.ref!==23).map(x=>[e.T.battle.items.get(x.id).name,x.ref]),[['毒蛇之手',24]]);
   assert.equal(auto.computed+auto.duplicates+auto.blocked+auto.hits,2201);
   assert.equal(get(ctx.db,auto.best).data.units.length,8);
   for(const opt of ['--groups 0','--groups 5','--offset 1','--groups 2 --seeds F680'])

@@ -6,12 +6,17 @@ const {observe,fragments,phases}=require('./adaptive.cjs');
 const {solve}=require('./solve.cjs');
 const version=hash(['./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
 
-function selection(ctx,et,requested,groups,target,record){
+function selection(ctx,et,requested,groups,target,record,readonly=false){
   const {db,m}=ctx;
-  const tier=m.refinement==='single24'?'primary':target===15?'weapon':'both';
+  const input=requested.map(id=>seed(db,id));
+  const bound=record?.turn===target&&record.id!==m.benchmark.ref?get(db,record.id):null;
+  const original=target===15?'weapon':'both';
+  let tier=bound?.tier??input[0]?.tier??'primary';
+  check(tier==='primary'||!m.refinement&&tier===original,'請選本期預設配裝或同條件原軸');
+  const prepared=!readonly&&!input.length&&!bound?require('./baseline.cjs').prepare(ctx,{target,et}):0;
+  if(readonly&&!m.refinement&&!bound&&!db.prepare("SELECT 1 FROM plan WHERE tier='primary' AND target=? AND et=? AND crit=1 AND exact NOT IN (SELECT exact FROM excluded_input)").get(target,et))tier=original;
   const fits=c=>c.rule===m.rule&&c.tier===tier&&c.target===target&&c.data.allCrit!==false&&
     c.data.units.length===7+et;
-  const input=requested.map(id=>seed(db,id));
   check(input.every(fits),'請選當期 T'+target+' 同 ET、本期預設配裝、全致命的軸');
   check(new Set(input.map(c=>c.exact)).size===input.length,'種子重複');
   let candidates=db.prepare(`SELECT id,total,kill,exact,json_extract(meta,'$.damage') damage,
@@ -26,24 +31,23 @@ function selection(ctx,et,requested,groups,target,record){
   check(candidates.length,'本期無可用種子');
   candidates.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total);
   let lock;
-  if(target===15){
+  if(target===15||bound){
     // Resolve the grade view once, not one UNION / trial JSON scan per seed.
     const grades=new Map(db.prepare('SELECT id,grades FROM replay_grades').all().map(r=>[r.id,r.grades]));
     const key=id=>grades.get(id);
-    const bound=record?.turn===15&&record.id!==m.benchmark.ref?get(db,record.id).id:null;
-    lock=key(bound||input[0]?.id||candidates[0].id);
+    lock=key(bound?.id||input[0]?.id||candidates[0].id);
     check(lock,'找不到 T15 裝備等級');
-    check(input.every(c=>key(c.id)===lock),'T15 同回合刷溢傷須固定裝備分數');
+    check(input.every(c=>key(c.id)===lock),'同回合刷溢傷須固定裝備分數');
     candidates=candidates.filter(c=>key(c.id)===lock);
     check(candidates.length,'查無相同裝備分數的 T15 起點');
   }
-  return {candidates,leader:candidates[0],input,tier,lock};
+  return {candidates,leader:candidates[0],input,tier,lock,prepared};
 }
 function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
   const {db}=ctx;
-  const {candidates,leader,input,tier,lock}=selection(ctx,et,requested,groups,target,record);
+  const {candidates,leader,input,tier,lock,prepared}=selection(ctx,et,requested,groups,target,record);
   const trend=require('./trend.cjs').begin(db,{target,et,tier,grades:lock},leader);
-  if(groups)return {...grouped(ctx,candidates,groups,offset,focus,stream),trend};
+  if(groups)return {...grouped(ctx,candidates,groups,offset,focus,stream),trend,prepared,tier};
   const selected=new Set([...input.map(c=>c.id),leader.id]);
   const sample=(list,n)=>{
     for(let i=0;i<Math.min(n,list.length);i++)selected.add(list[(stream+i)%list.length].id);
@@ -88,7 +92,7 @@ function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
     // Rotate the fourth slot through other neighborhoods even on a long plateau.
     for(let i=0;i<choices.length&&anchors.length<4;i++)add(choices[(i+stream)%choices.length]);
   }
-  return {choices,anchors,leader,merged:selected.size-states.size,trend};
+  return {choices,anchors,leader,merged:selected.size-states.size,trend,prepared,tier};
 }
 // Keep different rosters in separate competitions. Sample only a few
 // replays per roster for SP and survival, keeping the damage leader unconditionally.
@@ -137,12 +141,14 @@ async function hunt(ctx,o){
   check(target!==15||!record||record.turn>=15,'已取得較短回合，停止搜尋 T15 溢傷');
   check(target===13||o.groups===undefined,'失敗分組僅適用 T13');
   check(et===1||et===2,'ET 只可為 1 或 2');
+  check(random>=0&&random<=0xffffffff&&Number.isInteger(random),'random 超出範圍');
+  check(Number.isInteger(workers)&&workers>=1&&workers<=24,'workers 範圍 1～24');
   check(budget>=8&&budget<=2000000&&seeds.length<=8,'總提案 8～2000000，最多 8 條種子');
   check(o.turn===undefined||o.turn%2===1&&o.turn<=target,'請選目標內的奇數回合');
   const focus=o.turn===undefined?undefined:o.turn>>1;
   check(o.groups===undefined?o.offset===undefined:!seeds.length&&o.groups>=1&&o.groups<=4,
     'groups 只可為 1～4，不可與 seeds 並用，offset 需配合 groups');
-  const {choices,anchors,leader,merged,teams,available,trend}=pool(ctx,et,random,seeds,focus,o.groups,o.offset,target,record);
+  const {choices,anchors,leader,merged,teams,available,trend,prepared,tier}=pool(ctx,et,random,seeds,focus,o.groups,o.offset,target,record);
   const {db}=ctx;
   const label=id=>require('./archive.cjs').number(db,get(db,id));
   const hp=ctx.m.event.boss.hp;
@@ -166,7 +172,7 @@ async function hunt(ctx,o){
   });
   const progress=trend.finish(best);
   progress.gap=Math.max(0,goal-progress.best);
-  return {random,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
+  return {random,tier,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
       anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed:sum('computed')-hits-blocked,duplicates:sum('duplicates'),merged,
     hits,blocked,probes:sum('probes'),switches:sum('switches'),grafts:sum('grafts'),
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),

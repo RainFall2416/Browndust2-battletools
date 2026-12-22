@@ -22,6 +22,8 @@ test('one-line, filtered, bounded queries and version isolation',()=>{
   const status=run('status');
   assert.equal(status.plans,1134);
   assert.equal(status.eligible,638);
+  assert.equal(status.grades,'ring24');
+  assert.match(status.next,/--tier primary/);
   assert(run('status --since '+status.cursor).unchanged);
   assert.deepEqual(run('best --target 13 --tier both --et 2 --crit 1 --limit 4').top.map(r=>r.id),['F680','F1002','F1068','F1110']);
   assert.equal(run('turn --id F680 --turn 13').actions.length,9);
@@ -151,6 +153,13 @@ test('new catalogue adds characters and items, new season replays independently 
   const create=['season-new','--version','test-v2','--id','water-002','--boss',boss,
     '--benchmark','96000000000','--seeds','F680,F950'];
   assert.equal(invoke(create).seeds,2);
+  const inputs=path.join(tmp,'state/drafts/water-002/inputs');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(inputs,'season.json'))).refinement,'ring24');
+  for(const line of fs.readFileSync(path.join(inputs,'plans.jsonl'),'utf8').trim().split('\n')){
+    const {data}=JSON.parse(line);
+    assert([6,7].includes(data.primary));
+    assert.equal(data.profile,undefined);
+  }
   assert(fs.existsSync(path.join(tmp,'state/drafts/water-002/boss.sqlite')));
   assert.throws(()=>invoke(create));
   assert.equal(run('status').season,'water-001');
@@ -202,7 +211,7 @@ test('new catalogue adds characters and items, new season replays independently 
   run('season-activate --id short');
   const current=run('success','history').current;
   assert.equal(current.turn,7);
-  assert.equal(current.over,4075994911);
+  assert.equal(current.over,3829219561);
   assert.equal(run('verify --id R1','history').plans,1);
   assert.throws(()=>run('turn --id R1 --turn 9'));
   const hit=run('hunt --random 1336229517 --budget 4000');

@@ -62,7 +62,7 @@ async function main(argv){
   const ctx=open(o.season,write||cmd==='season-new'||cmd==='compare'||cmd==='cause'||cmd==='constraint');
   const {db,m,scope}=ctx;
   const season=m.id;
-  const fixed=m.engine==='fixed-v1',waterTier=require('./ai/refinement.cjs').tier(m);
+  const fixed=m.engine==='fixed-v1';
   const refresh=write&&ctx.dir===require('./ai/catalog.cjs').active;
   const count=()=>db.prepare('SELECT (SELECT count(*) FROM plan)+(SELECT count(*) FROM trials_t13) n').get().n;
   const before=refresh?count():0;
@@ -96,7 +96,8 @@ async function main(argv){
       const counts=db.prepare("SELECT count(*) plans,sum(rule=?) eligible,sum(num=0) discoveries FROM plan").get(m.rule);
       return delta({season,current:require('./ai/records.cjs').standings(ctx).current,rev:scope.slice(0,16),catalog:m.catalog,boss:m.event.boss.name,rule:m.rule,...counts,
         ...(fixed?{engine:m.engine,target:m.target}:{}),
-        next:'node tools/tide.cjs best'+(o.season?' --season '+season:'')+(fixed?'':' --target 13 --tier '+waterTier+' --et 2 --crit 1')},o.since);
+        grades:fixed?'fixed':m.refinement??'ring24',
+        next:'node tools/tide.cjs best'+(o.season?' --season '+season:'')+(fixed?'':' --target 13 --tier primary --et 2 --crit 1')},o.since);
     }
     if(cmd==='progress'){
       const totals=db.prepare("SELECT count(*) jobs,count(CASE WHEN expires>=unixepoch() THEN 1 END) running,coalesce(sum(json_extract(checkpoint,'$.attempted')),0) attempted,coalesce(sum(json_extract(checkpoint,'$.evaluated')),0) computed FROM job").get();
@@ -127,7 +128,7 @@ async function main(argv){
         return {season,id:o.id,owner,name:value.costumeName,mapped:m.event.skillIds.includes(o.id),base:v};
       }finally{c.db.close()}
     }
-    const filters={target:o.target??m.target??13,tier:o.tier??(fixed?'fixed':waterTier==='primary'?waterTier:o.target===15?'weapon':'both'),
+    const filters={target:o.target??m.target??13,tier:o.tier??(fixed?'fixed':'primary'),
       et:o.et??(fixed?0:2),crit:o.crit??(fixed?+m.event.template.allCrit:1),limit:o.limit??3};
     if(cmd==='best')return {season,rule:m.rule,...filters,top:best(db,m,filters)};
     if(o.seeds){
@@ -135,9 +136,10 @@ async function main(argv){
       const targets=new Set(o.seeds.map(id=>get(db,id).target));
       check(targets.size===1&&(o.target===undefined||targets.has(o.target)),'不同目標回合請分批執行');
     }
+    check(o.budget,'請用 --budget 指定每條種子的累計提案上限');
+    if(!o.seeds&&filters.tier==='primary')require('./ai/baseline.cjs').prepare(ctx,filters);
     const seeds=o.seeds||best(db,m,filters).map(r=>r.id);
     check(seeds.length,'無符合條件的本期種子');
-    check(o.budget,'請用 --budget 指定每條種子的累計提案上限');
     return await require('./ai/solve.cjs').solve(ctx,{seeds,mode:o.mode||'auto',budget:o.budget,workers:o.workers??2,random:o.random??1});
   }finally{
     const pending=refresh&&require('./ai/publish.cjs').pending(db);
