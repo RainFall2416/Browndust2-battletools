@@ -1,5 +1,6 @@
 'use strict';
 const {check}=require('./catalog.cjs');
+const inventory=require('./inventory.cjs');
 // Historical "both" also includes support upgrades. Reuse the exact subset
 // without duplicating its fingerprints, F numbers or same-turn grade lock.
 const allGrades='[23,null,[6,7],[6,7]]';
@@ -11,11 +12,16 @@ const isAll=d=>JSON.stringify([d.ref,d.primary,d.profile?.weapon,d.profile?.glov
 function resolve(ctx,target,record,gear,input){
   const {db,m}=ctx;
   const bound=record?.turn===target&&record.id!==m.benchmark.ref?require('./store.cjs').get(db,record.id):null;
-  const mode=gear??(bound?'locked':input?.tier==='main24'||m.refinement==='single24'?'main24':
+  const mode=gear??(bound?'locked':!input&&m.id==='water-001'?inventory.empty:input?.tier==='main24'||m.refinement==='single24'?'main24':
     input&&input.tier!=='primary'?'original':'ring24');
-  check(!gear||['ring24','main24','all24','locked'].includes(gear),'gear 請用 ring24、main24、all24 或 locked');
+  check(!gear||inventory.automatic(gear)||['ring24','main24','all24','locked'].includes(gear),'gear 請用 auto、ring24、main24、all24 或 locked');
   check(mode!=='locked'||bound,'locked 需要同回合有效紀錄的完整配裝，面板不能代替原裝');
   check(!bound||mode==='locked','同回合刷新須使用 --gear locked');
+  if(inventory.automatic(mode)){
+    check(m.id==='water-001','按件分配目前適用 water-001');
+    check(mode===inventory.empty||target===13&&(!record||record.turn>target),'僅允許縮短回合時升裝');
+    return {mode,tier:mode,bound};
+  }
   if(mode==='all24'){
     check(m.id==='water-001'&&target===13&&(!record||record.turn>target),'all24 僅供本期 T13 縮短回合');
     check(!input||input.tier==='both'&&isAll(input.data),'指定種子與雙輸出配裝不符');
@@ -43,6 +49,12 @@ function inspect(e,c,mode){
     }).join('/');
   };
   const i=c.data.primary;
+  if(inventory.automatic(mode))return inventory.inspect(e,p,mode);
+  if(Array.isArray(i)){
+    check(mode==='locked'||mode==='original','自訂配裝與指定配裝不符');
+    const {limits,...actual}=inventory.inspect(e,p,'auto-7-7-7');
+    return actual;
+  }
   if(mode==='all24'){
     const main=grades(6),secondary=grades(7);
     check(isAll(c.data)&&main==='24/24/24'&&secondary==='24/24/24','兩名輸出都須武器、毒蛇、手部 24');

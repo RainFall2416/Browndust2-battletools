@@ -74,6 +74,7 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
   const paused=db.prepare('SELECT stop FROM search_loop WHERE target=? AND pid=?');
   const stopped=()=>stopReason(current(),target,baseline)||paused.get(target,process.pid)?.stop!==0;
   function run(cmd,...args){
+    if(cmd!=='cause'&&require('./inventory.cjs').automatic(info.gear))args.push('--gear',info.gear);
     info.state=cmd;
     save.run(json(info),target,process.pid);
     const r=spawnSync(process.execPath,[require.resolve('../tide.cjs'),cmd,'--season',m.id,'--target',String(target),...args.map(String)],{encoding:'utf8',windowsHide:true});

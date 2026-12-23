@@ -85,7 +85,7 @@ test('one shared budget, exact accounting, verified improvements and human numbe
   assert.equal(saved.length,r.verified);
   for(const {id} of saved)verifyPlan(e,get(ctx.db,id),ctx.m);
   assert.equal(ctx.db.prepare('SELECT count(*) n FROM seen WHERE owner IS NOT NULL').get().n,0);
-  const auto=run('hunt --budget 2201 --workers 1 --random 7 --turn 11 --et 1');
+  const auto=run('hunt --gear ring24 --budget 2201 --workers 1 --random 7 --turn 11 --et 1');
   assert.equal(auto.efficiency.fronts.length,4);
   assert(auto.efficiency.fronts.every(n=>n>0));
   assert.equal(auto.tier,'primary');

@@ -37,7 +37,7 @@ function setup(db){
   db.exec('CREATE TABLE IF NOT EXISTS legacy_t13(route TEXT PRIMARY KEY) WITHOUT ROWID;'+
     'CREATE TABLE IF NOT EXISTS explored_t13(route TEXT PRIMARY KEY,batch TEXT,round INTEGER) WITHOUT ROWID');
 }
-function challenge(ctx,{target,rounds,budget,random=1,seeds}){
+function challenge(ctx,{target,rounds,budget,random=1,seeds,gear}){
   check(target===13,'challenge 限 --target 13');
   check(Number.isInteger(random)&&random>=0&&random<=0xffffffff,'--random 範圍為 uint32');
   check(Number.isInteger(rounds)&&rounds>0&&rounds<=100,'--rounds 1～100');
@@ -45,8 +45,8 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
   const {db,m}=ctx;
   setup(db);
   const fixed=m.engine==='fixed-v1';
-  if(!seeds&&!fixed)require('./baseline.cjs').prepare(ctx);
-  seeds??=best(db,m,{target:13,tier:fixed?'fixed':'primary',et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
+  if(!seeds&&!fixed&&!gear)require('./baseline.cjs').prepare(ctx);
+  seeds??=best(db,m,{target:13,tier:fixed?'fixed':gear??'primary',et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
   check(seeds.length>0&&new Set(seeds).size===seeds.length&&seeds.length<=16,'需 1～16 個不同種子');
   const e=engine(ctx), {history,layouts}=known(ctx,e);
   const pool=seeds.map(id=>{
@@ -121,6 +121,7 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds}){
       if(picked.total>seed.total){
         const {exact:key,route,...rest}=picked;
         insert(db,{...rest,id:'C'+key.slice(0,20),batch});
+        require('./inventory.cjs').remember(db,gear,'C'+key.slice(0,20));
       }
     });
     picked.record=require('./records.cjs').award(db,picked.id);

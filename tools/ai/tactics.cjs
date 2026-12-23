@@ -64,7 +64,8 @@ function cause(ctx,o){
 
 // Only persist a finalist. Fast screens from hunt may already have a fingerprint
 // without a replay; never take a reservation from an in-flight worker.
-function save({db,m,c,e},r,parents){
+function save({db,m,c,e,gear},r,parents){
+  const inv=require('./inventory.cjs');
   const key=exact(inputKey(r.data),r.data.turns);
   if(key===c.exact)return {id:number(db,c)};
   return transaction(db,()=>{
@@ -72,6 +73,7 @@ function save({db,m,c,e},r,parents){
     const old=db.prepare('SELECT id,exact,invalid FROM replay_results WHERE exact=?').get(key);
     if(old){
       check(!old.invalid,'候選已標記失效');
+      inv.remember(db,gear,old.id);
       return {id:number(db,old)};
     }
     const bytes=Buffer.from(key,'hex');
@@ -80,10 +82,12 @@ function save({db,m,c,e},r,parents){
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='pending_batch'").get())
         check(!db.prepare('SELECT 1 FROM pending_batch WHERE instr(keys,?)').get(bytes),'候選仍在搜尋中');
     }
-    const id='M'+key.slice(0,20),{target,tier,rule}=c;
+    const id='M'+key.slice(0,20),{target,rule}=c;
+    const tier=inv.automatic(gear)?inv.tier(e,r):c.tier;
     insert(db,{id,rule,tier,target,needed:goal(m,target),total:r.total,kill:r.kill,data:r.data,
       parents,damage:r.v.turns.map(t=>t.roundDamage)});
     verifyPlan(e,seed(db,id),m);
+    inv.remember(db,gear,id);
     return {id:number(db,{id,exact:key}),added:true,record:award(db,id)};
   });
 }
@@ -163,7 +167,13 @@ function explore(ctx,o){
     let start,reason;
     // Copy equipment and skill timelines, retaining the anchor's grade profile.
     // Also try the donor's full timeline when the recipient cannot fund it.
-    for(const d of lineups(c,slots,names,parents)){
+    for(let d of lineups(c,slots,names,parents)){
+      const inv=require('./inventory.cjs');
+      if(inv.automatic(ctx.gear)){
+        const allocated=inv.allocate(e,d,ctx.gear);
+        if(!allocated){reason='換隊後配裝不可行';continue}
+        d=allocated.data;
+      }
       const p=e.validateNew(e.decode(d)),back=e.encode(p);
       if(inputKey(back)!==inputKey(d)||json(back.turns)!==json(d.turns)){reason='配裝或登場不相容';continue}
       for(const a of variants(e,p,d)){
@@ -205,10 +215,11 @@ function run(ctx,cmd,o){
     check(id,'無有效種子');
     c=seed(db,id);
   }else if(!c||!readonly){
-    const gear=c&&target===13&&m.id==='water-001'&&(!record||record.turn>target)&&
-      require('./gear.cjs').isAll(c.data)?'all24':undefined;
+    const gear=o.gear??(c&&target===13&&m.id==='water-001'&&(!record||record.turn>target)&&
+      require('./gear.cjs').isAll(c.data)?'all24':undefined);
     const pool=require('./hunt.cjs').selection(ctx,et,c?[c.id]:[],cmd==='explore'?1:0,target,record,readonly,gear);
     candidates=pool.candidates;
+    o.gear=pool.gear;
     c??=seed(db,pool.leader.id);
   }
   const {p,v}=verifyPlan(e,c,m);
@@ -217,7 +228,7 @@ function run(ctx,cmd,o){
   check(cmd!=='constraint'||!o.turn||o.turn<=(v.kill||c.target),'已擊殺，該回合沒有行動');
   const required=target===15&&record?record.total+1:p.hp;
   const excluded=new Set(db.prepare('SELECT exact FROM excluded_input').all().map(x=>x.exact));
-  const info={...ctx,c,e,p,v,candidates,required,excluded};
+  const info={...ctx,c,e,p,v,candidates,required,excluded,gear:o.gear};
   const result=({cause,reverse,explore,constraint:diagnose})[cmd](info,o);
   const header={season:m.id,seed:number(db,c),target};
   if(o.brief&&result.signals)return {...header,...result.signals,blocked:result.blocked,required:result.required};

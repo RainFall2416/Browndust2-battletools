@@ -3,6 +3,7 @@
 const {parseArgs}=require('node:util');
 const {open,best,get}=require('./ai/store.cjs');
 const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
+const inventory=require('./ai/inventory.cjs');
 const commands={
   'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
   'boss-team':'id file size budget random allow from',
@@ -21,6 +22,8 @@ function parse(argv){
   const [cmd='status',...args]=argv;
   check(Object.hasOwn(commands,cmd),'請使用 '+Object.keys(commands).join(' / '));
   const keys=commands[cmd].split(' ').filter(Boolean);
+  if(['loop','hunt','best','solve','challenge','reverse','explore'].includes(cmd))keys.push(...inventory.fields);
+  if(['reverse','explore'].includes(cmd))keys.push('gear');
   if(!cmd.startsWith('boss-')&&!['catalog-add','season-activate'].includes(cmd))keys.push('season');
   const opts=Object.fromEntries(keys.map(key=>[key,{type:key==='brief'?'boolean':'string'}]));
   const {values,tokens}=parseArgs({args,options:opts,tokens:true});
@@ -28,12 +31,13 @@ function parse(argv){
   for(const [k,v] of Object.entries(values)){
     if(k==='brief')continue;
     check(v.length>0,'不可留空 '+k);
-    if(['target','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','batches','intervene','focus','size','groups','offset','slot','damage','round','sp','links','start','protect'].includes(k)){
+    if([...inventory.fields,'target','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','batches','intervene','focus','size','groups','offset','slot','damage','round','sp','links','start','protect'].includes(k)){
       check(/^\d+$/.test(v)&&Number.isSafeInteger(+v),'需為正整數或零 '+k);
       values[k]=+v;
     }
   }
   if(values.seeds)values.seeds=values.seeds.split(',');
+  inventory.options(values);
   return {cmd,o:values};
 }
 function delta(value,since){
@@ -73,6 +77,16 @@ async function main(argv){
   const before=refresh?count():0;
   try{
     check(!ctx.frozen||!write,'封存庫只供查詢和重播，請先啟用或新建期別');
+    check(!inventory.automatic(o.gear)||m.id==='water-001','按件分配目前適用 water-001');
+    if(['solve','challenge'].includes(cmd)&&m.id==='water-001'&&!o.tier){
+      check(!o.seeds||!o.gear,'指定原軸續搜不可同時改件數');
+      if(!o.seeds){
+        const target=o.target??13,record=require('./ai/records.cjs').standings(ctx).current;
+        if(record?.turn===target&&record.id!==m.benchmark.ref)throw Error('同回合刷新請使用 hunt --gear locked');
+        o.gear=require('./ai/gear.cjs').resolve(ctx,target,record,o.gear).mode;
+        inventory.prepare(ctx,{target,et:o.et??2,crit:o.crit??1},o.gear);
+      }
+    }
     if(cmd==='loop-status'){
       const r=await require('./ai/loop.cjs').control(ctx,cmd,o);
       if(o.target!==undefined){
@@ -111,8 +125,8 @@ async function main(argv){
       const counts=db.prepare("SELECT count(*) plans,sum(rule=?) eligible,sum(num=0) discoveries FROM plan").get(m.rule);
       return delta({season,current:require('./ai/records.cjs').standings(ctx).current,rev:scope.slice(0,16),catalog:m.catalog,boss:m.event.boss.name,rule:m.rule,...counts,
         ...(fixed?{engine:m.engine,target:m.target}:{}),
-        grades:fixed?'fixed':m.refinement??'ring24',
-        next:'node tools/tide.cjs best'+(o.season?' --season '+season:'')+(fixed?'':' --target 13 --tier primary --et 2 --crit 1')},o.since);
+        grades:fixed?'fixed':m.id==='water-001'?inventory.empty:m.refinement??'ring24',
+        next:'node tools/tide.cjs best'+(o.season?' --season '+season:'')+(fixed?'':' --target 13 --et 2 --crit 1')},o.since);
     }
     if(cmd==='progress'){
       const totals=db.prepare("SELECT count(*) jobs,count(CASE WHEN expires>=unixepoch() THEN 1 END) running,coalesce(sum(json_extract(checkpoint,'$.attempted')),0) attempted,coalesce(sum(json_extract(checkpoint,'$.evaluated')),0) computed FROM job").get();
@@ -143,7 +157,7 @@ async function main(argv){
         return {season,id:o.id,owner,name:value.costumeName,mapped:m.event.skillIds.includes(o.id),base:v};
       }finally{c.db.close()}
     }
-    const filters={target:o.target??m.target??13,tier:o.tier??(fixed?'fixed':'primary'),
+    const filters={target:o.target??m.target??13,tier:o.tier??o.gear??(fixed?'fixed':m.id==='water-001'?inventory.empty:'primary'),
       et:o.et??(fixed?0:2),crit:o.crit??(fixed?+m.event.template.allCrit:1),limit:o.limit??3};
     if(cmd==='best')return {season,rule:m.rule,...filters,top:best(db,m,filters)};
     if(o.seeds){
@@ -155,7 +169,7 @@ async function main(argv){
     if(!o.seeds&&filters.tier==='primary')require('./ai/baseline.cjs').prepare(ctx,filters);
     const seeds=o.seeds||best(db,m,filters).map(r=>r.id);
     check(seeds.length,'無符合條件的本期種子');
-    return await require('./ai/solve.cjs').solve(ctx,{seeds,mode:o.mode||'auto',budget:o.budget,workers:o.workers??2,random:o.random??1});
+    return await require('./ai/solve.cjs').solve(ctx,{seeds,mode:o.mode||'auto',budget:o.budget,workers:o.workers??2,random:o.random??1,gear:o.gear});
   }finally{
     const pending=refresh&&require('./ai/publish.cjs').pending(db);
     const update=refresh&&(count()!==before||pending?.due<=Date.now()/1000);

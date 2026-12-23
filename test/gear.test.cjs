@@ -36,7 +36,7 @@ test('controller propagates authorized grades through rotation and automatic int
   assert.throws(()=>cli('loop --target 15 --gear main24 --batches 1'),/縮短回合/);
   assert.throws(()=>cli('loop --target 15 --gear locked --batches 1'),/完整配裝/);
   assert.throws(()=>cli('hunt --seeds F680 --gear main24 --budget 20'),/配裝模式/);
-  const low=cli(loop);
+  const low=cli(loop+' --gear ring24');
   assert.equal(low.gear,'ring24');
   assert.equal(low.loadout.main,'23/24/23');
   const high=cli('loop --target 13 --workers 2 --budget 128 --batches 4 --intervene 2 --gear main24');
@@ -65,7 +65,7 @@ test('controller propagates authorized grades through rotation and automatic int
   const page=fs.readFileSync(path.join(tmp,'Tide-Failures.html'),'utf8');
   assert(page.includes('13/main24')&&page.includes('13/primary'));
   assert.throws(()=>cli('hunt --gear ring24 --seeds '+high.last.best+' --budget 32'),/配裝模式/);
-  const normal=cli(loop);
+  const normal=cli(loop+' --gear ring24');
   assert.equal(normal.loadout.main,'23/24/23');
   assert.equal(normal.cycle,1);
   assert.equal(normal.prepared,undefined);

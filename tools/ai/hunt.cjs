@@ -6,6 +6,7 @@ const {observe,fragments,phases}=require('./adaptive.cjs');
 const {solve}=require('./solve.cjs');
 const strategy=require('./strategy.cjs');
 const {allFilter,allGrades,isAll}=require('./gear.cjs');
+const inventory=require('./inventory.cjs');
 const version=hash(['./strategy.cjs','./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
 
 function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
@@ -15,17 +16,22 @@ function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
   const {bound,mode}=resolved;
   const original=target===15?'weapon':'both';
   let tier=resolved.tier;
-  check(bound||tier==='primary'||tier==='main24'||!m.refinement&&tier===original,'請選本期預設配裝或同條件原軸');
+  const auto=inventory.automatic(mode);
+  check(bound||auto||tier==='primary'||tier==='main24'||!m.refinement&&(tier===original||tier==='custom'||mode==='original'),'請選本期預設配裝或同條件原軸');
   const all=mode==='all24';
-  const prepared=!readonly&&!input.length&&!bound&&!all?require('./baseline.cjs').prepare(ctx,{target,et,tier}):0;
-  if(readonly&&!m.refinement&&!bound&&!input.length&&!gear&&!db.prepare("SELECT 1 FROM plan WHERE tier='primary' AND target=? AND et=? AND crit=1 AND exact NOT IN (SELECT exact FROM excluded_input)").get(target,et))tier=original;
-  const fits=c=>c.rule===m.rule&&c.tier===tier&&c.target===target&&c.data.allCrit!==false&&
+  const prepared=readonly||bound||all||input.length?0:auto?inventory.prepare(ctx,{target,et},mode):require('./baseline.cjs').prepare(ctx,{target,et,tier});
+  const indexed=auto&&inventory.available(db);
+  const member=indexed&&db.prepare('SELECT 1 FROM inventory_plan WHERE mode=? AND uid=?');
+  if(readonly&&auto&&!gear&&!input.length&&(!indexed||!db.prepare('SELECT 1 FROM inventory_plan i JOIN plan p ON i.uid=p.id WHERE i.mode=? AND p.target=? AND p.et=?').get(mode,target,et)))tier=original;
+  const useIndex=auto&&tier===mode;
+  check(!useIndex||indexed,'尚無此件數組合，請先啟動自動選種');
+  const fits=c=>c.rule===m.rule&&(useIndex?member.get(mode,c.id):c.tier===tier)&&c.target===target&&c.data.allCrit!==false&&
     c.data.units.length===7+et&&(!all||isAll(c.data));
   check(input.every(fits),'請選當期 T'+target+' 同 ET、本期預設配裝、全致命的軸');
   check(new Set(input.map(c=>c.exact)).size===input.length,'種子重複');
   let candidates=db.prepare(`SELECT id,total,kill,exact,json_extract(meta,'$.damage') damage,
     CASE WHEN ? THEN json_extract(data,'$.units') END units FROM plan
-    WHERE rule=? AND target=? AND tier=? AND et=? AND crit=1 ${all?'AND '+allFilter:''}
+    WHERE rule=? AND target=? AND ${useIndex?'id IN (SELECT uid FROM inventory_plan WHERE mode=?)':'tier=?'} AND et=? AND crit=1 ${all?'AND '+allFilter:''}
     AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY total DESC,rowid`)
     .all(groups||0,m.rule,target,tier,et).map(r=>({...r,damage:JSON.parse(r.damage)}));
   // Include challenge-only replays even when they never entered the leaderboard.
@@ -172,7 +178,7 @@ async function hunt(ctx,o){
   const inspect=id=>require('./gear.cjs').inspect(engine(ctx),seed(db,id),gear);
   for(const a of anchors)inspect(a.id);
   const stats={};
-  const results=await solve(ctx,{stats,seeds:anchors.map(c=>c.id),mode:'auto',workers,budget,random,policies,budgets});
+  const results=await solve(ctx,{stats,seeds:anchors.map(c=>c.id),mode:'auto',workers,budget,random,policies,budgets,gear});
   const sum=k=>results.reduce((n,r)=>n+r[k],0);
   const best=results[0],hits=sum('hits'),blocked=sum('blocked');
   const improved=results.find(r=>r.verified);

@@ -22,8 +22,8 @@ test('one-line, filtered, bounded queries and version isolation',()=>{
   const status=run('status');
   assert.equal(status.plans,1134);
   assert.equal(status.eligible,638);
-  assert.equal(status.grades,'ring24');
-  assert.match(status.next,/--tier primary/);
+  assert.equal(status.grades,'auto-0-0-0');
+  assert.match(status.next,/best --target 13/);
   assert(run('status --since '+status.cursor).unchanged);
   assert.deepEqual(run('best --target 13 --tier both --et 2 --crit 1 --limit 4').top.map(r=>r.id),['F680','F1002','F1068','F1110']);
   assert.equal(run('turn --id F680 --turn 13').actions.length,9);

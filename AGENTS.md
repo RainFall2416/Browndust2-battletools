@@ -2,22 +2,22 @@
 
 ## 啟動求解器前先套用
 
-先執行 `node tools/tide.cjs status` 和 `node tools/tide.cjs loop-status --brief`。**新搜尋預設全隊只有主輸出的一件「毒蛇之手」24 分。只有使用者明確授權本次縮短回合時，才可改用三件 24。** 停滯再久也不得自行升裝。純輔助魔獸裝維持固定分數。一般盔甲、頭盔和其他一般裝備均 23。
+先執行 `node tools/tide.cjs status` 和 `node tools/tide.cjs loop-status --brief`。**202612水會戰王的新搜尋，沒有給 24 分件數的部位一律 23。** 純輔助的魔獸裝固定，不占額度。一般盔甲與頭盔維持 23。升裝須由使用者明確授權縮短回合，停滯時不得自行增加。
 
-202612水會戰王的 `loop` 和 `hunt` 支援下列配裝。分數順序固定為武器／毒蛇之手／手部。
+按使用者給的上限輸入 `--weapon24 N`（武器）、`--ring24 N`（毒蛇之手）、`--gloves24 N`（手部），各 0～7，不指定即 0。不用指定輸出角色、格號或人數。三個數字順序固定為武器／毒蛇／手部。僅適用 water-001，其他期別先依 status 和建檔規則核對。
 
-| 使用情境 | 啟動參數 | 主輸出 | 次輸出 | 查榜 |
-|---|---|---|---|---|
-| 一般新搜尋 | `--gear ring24` | 23/24/23 | 23/23/23 | `best --target 13 --tier primary` |
-| 已明確授權 T13 主輸出武器、毒蛇、手部 24 | `--gear main24` | 24/24/24 | 23/23/23 | `best --target 13 --tier main24` |
-| 已明確授權 T13 所有輸出或雙輸出各三件 24 | `--gear all24` | 24/24/24 | 24/24/24 | `best --target 13 --tier all24` |
-| 同回合刷新完整紀錄 | `--gear locked` | 依有效紀錄 | 依有效紀錄 | `status.current` |
+| 使用者要求 | 新搜尋指令範例 |
+|---|---|
+| 沒給裝備 | `hunt --target 13 --budget 12000 --brief` |
+| 一件武器、兩件毒蛇，手部全 23 | `hunt --target 13 --weapon24 1 --ring24 2 --budget 12000 --brief` |
+| 各兩件，交由求解器決定分配 | `hunt --target 13 --weapon24 2 --ring24 2 --gloves24 2 --budget 12000 --brief` |
+| 同回合刷新完整紀錄 | `hunt --target 15 --gear locked --budget 12000 --brief` |
 
-單一主輸出首次會比較兩個位置。各模式分開選種、去重與計算停滯。使用者說「所有輸出」時選 `all24`，限本期第 7、8 格兩名輸出。沿用符合條件的舊軸與指紋，資料庫 tier 仍為 both。舊 both 還包含升裝輔助，不能只用 tier 判斷。驗收必須看到 gear=all24，且 loadout.main、secondary 均為 24/24/24。自動介入與手動實驗後恢復搜尋都要保留這個模式。
+首次按陣容用 23 分重播。能穿裝備且直接傷害占可穿裝備隊員合計至少 1% 者列入輸出，排除 ET。只提升實際穿戴的對應部位，毒蛇額度不能用在其他飾品。件數不夠時會比較隊伍結算，優先較早擊殺，再比傷害。換隊時重算。每種額度獨立選種和計算停滯，相同實際輸入共用去重指紋與重播。查榜 `best` 帶同樣件數，未初始化的組合可能空白。`solve`、`challenge` 自動選種也支援件數。原軸續搜保留原裝，別將舊 seeds 混入新配額。
 
-已有同回合完整紀錄時省略 gear 自動鎖定。R16 只有面板，無法用 locked 還原原裝，禁止私自改用對照軸。新王試組與復刻回到單毒蛇。除使用者指定原軸續搜或核對舊軸，新搜尋不帶舊 seeds。
+**驗收** 核對原線。若正在執行且授權切換，先 `loop-stop --target 13`，等 running=false。把件數實際寫入啟動命令，含實驗後恢復。從 `loop-status --target 13 --brief` 確認 workers、gear、loadout。例 `auto-2-2-2` 的 limits 應為 [2,2,2]，used 為實際使用量，outputs 是輸出人數，actors 列出各人分數。有剩餘件數時核對是否有足夠輸出及適用裝備。首批後再看完整狀態的 last.workers、last.best 並核對重播。僅有 PID、status.grades 或 tier 不能證明設定生效。條件不符先停本線，禁止自行降回預設。手動 reverse、explore 用該線的 leader 或 last.best 及相同件數。
 
-**啟動驗收** 先核對原線。若正在執行且條件不同，使用者授權切換後先 `loop-stop --target 13` 並等 running=false。依要求把 gear 實際寫進命令，含實驗後恢復搜尋。等 `loop-status --target 13 --brief` 顯示本次 running、workers、gear 和解碼後的 loadout.main、secondary，首批完成再核對完整狀態中的 last.workers、last.best 和 loadout。啟動中尚無 loadout 不能宣稱已套用。若不符，立即停本線並報原因，禁止退回預設繼續算。status.grades 只表示期別預設。自動介入會繼承同組配裝，手動分析須以該線的 leader 或 last.best 作 `--id`，省略 ID 可能選到預設池。
+完整同回合紀錄自動鎖原裝。R16 只有面板，無法還原裝備。原有明確指定的 `--gear ring24`、`main24`、`all24` 保留供復現舊模式，不能混用件數。舊 all24 固定第 7、8 格，按件模式會自行判斷輸出。
 
 根目錄、Node.js 24。先 `node tools/tide.cjs status`，下文省略 `node tools/tide.cjs`。全新或技能未知的王先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `boss-init --id 新ID` 開始。只模擬，不操作遊戲。AI 選目標、假設與預算；本機負責組裝、去重、驗證、入庫與離線頁。只讀單行摘要，勿掃 JSON、HTML、整庫或逐軸呼叫。重查 status、progress、cause、constraint、reverse、explore 可加 `--since 上次cursor`。
 
@@ -57,10 +57,8 @@
 ```powershell
 Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 15 --workers 16 --budget 300000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
 Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --workers 8 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
-# 僅限本次已明確授權主輸出三件 24 且指定 16 worker 時，取代上一行
-Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --gear main24 --workers 16 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
-# 僅限明確授權所有輸出各三件 24，取代其他 T13 指令
-Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --gear all24 --workers 16 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
+# 已授權武器、毒蛇、手部各兩件 24，16 worker，取代上方的 T13 指令
+Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --weapon24 2 --ring24 2 --gloves24 2 --workers 16 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
 ```
 
 - 低頻核對 running、batches、busyRetries、expired、實算增量和全期 trend。jobs、pending 可為進行中工作。自動選種在 T5、T7、T9、T11 比較累積傷害、下一輪 SP、存活與冷卻，保留互有優勢的種子。指定 seeds 或 groups 尊重原選種。連兩批未突破提高拼接、爆發與廣域探索占比，同條件依歷批驗證收益調整各模式預算。換組後 last.gap、gain 或新增 F 不能代替全期 improved。重查用 `loop-status --since 上次cursor`，unchanged 不展開。

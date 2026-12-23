@@ -244,7 +244,7 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
     return report(s.won?'won':'done');
   }
 }
-function writer(db,stats){
+function writer(db,stats,gear){
   const pending=db.prepare('INSERT OR IGNORE INTO seen(k) VALUES(?)');
   const reserve=db.prepare('INSERT INTO pending_batch(owner,keys) VALUES(?,?)');
   const renew=db.prepare('UPDATE job SET expires=unixepoch()+120 WHERE id=? AND owner=?');
@@ -276,6 +276,7 @@ function writer(db,stats){
     const {improvements,checkpoint}=message;
     for(const result of improvements){
       insert(db,result);
+      require('./inventory.cjs').remember(db,gear,result.id);
       const record=result.kill&&award(db,result.id);
       if(record){checkpoint.won=true;checkpoint.record=record}
     }
@@ -344,7 +345,7 @@ async function solve(ctx,options){
   ctx.db.exec('PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=8192');
   const stats=options.stats??{};
   Object.assign(stats,{locks:0,waitMs:0,maxWaitMs:0});
-  const results=[],jobs=lanes(options),write=writer(ctx.db,stats);
+  const results=[],jobs=lanes(options),write=writer(ctx.db,stats,options.gear);
   let cursor=0;
   async function next(){
     while(cursor<jobs.length){
