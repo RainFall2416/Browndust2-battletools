@@ -113,6 +113,7 @@ function snapshot({db,m},{stream=false}={}){
   });
   function expandRow(r){
     const c=forReader(db,resolve(r.id),ref=>numbers.get(ref),resolve), entry={...expand(c,m),id:c.id};
+    if(c.rule==='carry71'&&c.tier==='both'&&require('./gear.cjs').isAll(c.data))entry.gear='all24';
     entry.invalid=!!r.invalid;
     if(r.invalid)entry.reason=r.reason;
     return entry;

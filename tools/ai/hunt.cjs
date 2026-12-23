@@ -5,6 +5,7 @@ const {get,engine,seed}=require('./store.cjs');
 const {observe,fragments,phases}=require('./adaptive.cjs');
 const {solve}=require('./solve.cjs');
 const strategy=require('./strategy.cjs');
+const {allFilter,allGrades,isAll}=require('./gear.cjs');
 const version=hash(['./strategy.cjs','./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
 
 function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
@@ -15,15 +16,17 @@ function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
   const original=target===15?'weapon':'both';
   let tier=resolved.tier;
   check(bound||tier==='primary'||tier==='main24'||!m.refinement&&tier===original,'請選本期預設配裝或同條件原軸');
-  const prepared=!readonly&&!input.length&&!bound?require('./baseline.cjs').prepare(ctx,{target,et,tier}):0;
+  const all=mode==='all24';
+  const prepared=!readonly&&!input.length&&!bound&&!all?require('./baseline.cjs').prepare(ctx,{target,et,tier}):0;
   if(readonly&&!m.refinement&&!bound&&!input.length&&!gear&&!db.prepare("SELECT 1 FROM plan WHERE tier='primary' AND target=? AND et=? AND crit=1 AND exact NOT IN (SELECT exact FROM excluded_input)").get(target,et))tier=original;
   const fits=c=>c.rule===m.rule&&c.tier===tier&&c.target===target&&c.data.allCrit!==false&&
-    c.data.units.length===7+et;
+    c.data.units.length===7+et&&(!all||isAll(c.data));
   check(input.every(fits),'請選當期 T'+target+' 同 ET、本期預設配裝、全致命的軸');
   check(new Set(input.map(c=>c.exact)).size===input.length,'種子重複');
   let candidates=db.prepare(`SELECT id,total,kill,exact,json_extract(meta,'$.damage') damage,
     CASE WHEN ? THEN json_extract(data,'$.units') END units FROM plan
-    WHERE rule=? AND target=? AND tier=? AND et=? AND crit=1 AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY total DESC,rowid`)
+    WHERE rule=? AND target=? AND tier=? AND et=? AND crit=1 ${all?'AND '+allFilter:''}
+    AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY total DESC,rowid`)
     .all(groups||0,m.rule,target,tier,et).map(r=>({...r,damage:JSON.parse(r.damage)}));
   // Include challenge-only replays even when they never entered the leaderboard.
   if(target===13)for(const {record} of db.prepare("SELECT record FROM trials_t13 WHERE json_extract(record,'$.exact') NOT IN (SELECT exact FROM excluded_input)").iterate()){
@@ -32,7 +35,7 @@ function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
   }
   check(candidates.length,'本期無可用種子');
   candidates.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total);
-  let lock;
+  let lock=all?allGrades:undefined;
   if(target===15||bound){
     // Resolve the grade view once, not one UNION / trial JSON scan per seed.
     const grades=new Map(db.prepare('SELECT id,grades FROM replay_grades').all().map(r=>[r.id,r.grades]));

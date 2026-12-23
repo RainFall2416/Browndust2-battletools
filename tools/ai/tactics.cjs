@@ -205,7 +205,9 @@ function run(ctx,cmd,o){
     check(id,'無有效種子');
     c=seed(db,id);
   }else if(!c||!readonly){
-    const pool=require('./hunt.cjs').selection(ctx,et,c?[c.id]:[],cmd==='explore'?1:0,target,record,readonly);
+    const gear=c&&target===13&&m.id==='water-001'&&(!record||record.turn>target)&&
+      require('./gear.cjs').isAll(c.data)?'all24':undefined;
+    const pool=require('./hunt.cjs').selection(ctx,et,c?[c.id]:[],cmd==='explore'?1:0,target,record,readonly,gear);
     candidates=pool.candidates;
     c??=seed(db,pool.leader.id);
   }

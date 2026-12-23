@@ -71,6 +71,36 @@ test('controller propagates authorized grades through rotation and automatic int
   assert.equal(normal.prepared,undefined);
 });
 
+test('all24 reuses exact dual carry seeds and rejects both with extra support upgrades',()=>{
+  const {selection}=require('../tools/ai/hunt.cjs');
+  const {isAll}=require('../tools/ai/gear.cjs');
+  const pool=selection(ctx,2,[],1,13,null,false,'all24');
+  assert.equal(pool.prepared,0);
+  assert(pool.candidates.length>1);
+  assert(pool.candidates.every(c=>isAll(get(db,c.id).data)));
+  assert.throws(()=>cli('hunt --gear all24 --budget 24 --seeds F680'),/雙輸出/);
+  assert.throws(()=>cli('loop --gear all24 --target 15 --batches 1'),/縮短回合/);
+  const top=cli('best --target 13 --tier all24').top;
+  assert.equal(top[0].total,pool.leader.total);
+  assert(top.every(c=>isAll(get(db,c.id).data)));
+  const r=cli('loop --target 13 --gear all24 --budget 128 --workers 2 --batches 1');
+  assert.equal(r.loadout.main,'24/24/24');
+  assert.equal(r.loadout.secondary,'24/24/24');
+  assert.equal(r.gear,'all24');
+  assert.equal(r.cycle,1);
+  const c=get(db,r.last.best);
+  const {p}=verifyPlan(e,c,m);
+  assert(isAll(c.data));
+  for(const [i,u] of p.units.entries())for(const x of u.equipment){
+    const w=e.T.battle.items.get(x.id);
+    assert.equal(x.ref,w.fixedRef??([6,7].includes(i)&&['Weapon','Jewelry','Gloves'].includes(w.part)?24:23));
+  }
+  const grouped=cli('hunt --gear all24 --groups 2 --budget 128 --workers 2');
+  for(const g of grouped.groups)assert(isAll(get(db,g.best).data));
+  const reverse=cli('reverse --id '+r.leader+' --budget 32');
+  assert(isAll(get(db,reverse.id).data));
+});
+
 test('same-turn lock selects only the record grade allocation',()=>{
   const {selection}=require('../tools/ai/hunt.cjs');
   const record={id:'F501',turn:15};

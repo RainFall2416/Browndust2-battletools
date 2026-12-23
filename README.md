@@ -57,7 +57,7 @@ Windows 瀏覽器讀取 HTML 時可能短暫阻止檔案替換。發布遇到 EP
 
 ### 202612水會戰王 T15 提高溢傷
 
-`loop` 和 `hunt` 預設以 `ring24` 搜尋。使用者明確授權縮短回合時可用 `node tools/tide.cjs hunt --target 13 --gear main24 --budget 12000 --brief`，讓主輸出武器、毒蛇之手、手部皆為 24，次輸出仍為 23。兩組各自選種，查榜分別用 `--tier primary` 和 `--tier main24`。背景排程的 `loop-status` 會顯示 gear 和從起點或上一批最佳軸解碼的 loadout。main 與 secondary 依武器、毒蛇之手、手部順序列出分數。完整啟動流程見 [AGENTS.md](AGENTS.md)。
+`loop` 和 `hunt` 預設以 `ring24` 搜尋。使用者明確授權縮短回合時可用 `node tools/tide.cjs hunt --target 13 --gear main24 --budget 12000 --brief`，讓主輸出武器、毒蛇之手、手部皆為 24，次輸出仍為 23。本期 T13 若授權所有輸出各三件 24，改用 `--gear all24`，兩名輸出以外的一般裝備仍為 23。三組分別用 `--tier primary`、`--tier main24` 和 `--tier all24` 查榜。背景排程的 `loop-status` 會顯示 gear 和從起點或上一批最佳軸解碼的 loadout。main 與 secondary 依武器、毒蛇之手、手部順序列出分數。完整啟動流程見 [AGENTS.md](AGENTS.md)。
 
 `node tools/tide.cjs hunt --target 15 --turn 15 --budget 300000 --workers 4` 會鎖定同一套裝備等級，使用獨立亂數流測試出手、技能、站位和爆發，核算我方 T15 結算。已有完整紀錄時使用紀錄的分數，否則預設使用單件毒蛇 24 分組的最優起點。明確指定 `--gear locked` 時必須有完整的同回合紀錄，只有面板時拒絕啟動。可指定同分數的種子。gap 以超越開跑時紀錄所需的最低傷害計，over 是最佳擊殺溢傷。已達成較短擊殺時停止 T15 搜尋。多程序同時工作時，以首領庫最後的有效紀錄為準。
 

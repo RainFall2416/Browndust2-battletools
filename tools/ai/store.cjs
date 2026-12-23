@@ -182,10 +182,11 @@ function seed(db,id){
 function best(db,m,{target,tier,et,crit,limit=3}){
   const fixed=m.engine==='fixed-v1';
   check([13,15].includes(target)&&(fixed?et===0&&target===m.target:[1,2].includes(et))&&[0,1].includes(crit)&&Number.isInteger(limit)&&limit>0&&limit<=16,'請確認 target/et/crit/limit');
-  check(fixed?tier==='fixed':['standard','weapon','gloves','both','crossWG','crossGW','partial','primary','main24'].includes(tier),'配裝類型不明');
-  const q=db.prepare('SELECT id,total,needed-total gap,kill,route FROM plan WHERE rule=? AND target=? AND tier=? AND et=? AND crit=? AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY CASE WHEN kill>0 THEN kill ELSE 99 END,total DESC,num,id');
+  const all=tier==='all24'&&m.id==='water-001'&&target===13;
+  check(fixed?tier==='fixed':all||['standard','weapon','gloves','both','crossWG','crossGW','partial','primary','main24'].includes(tier),'配裝類型不明');
+  const q=db.prepare(`SELECT id,total,needed-total gap,kill,route FROM plan WHERE rule=? AND target=? AND tier=? AND et=? AND crit=? ${all?'AND '+require('./gear.cjs').allFilter:''} AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY CASE WHEN kill>0 THEN kill ELSE 99 END,total DESC,num,id`);
   const seen=new Set(), result=[];
-  for(const {route,...r} of q.iterate(m.rule,target,tier,et,crit)){
+  for(const {route,...r} of q.iterate(m.rule,target,all?'both':tier,et,crit)){
     if(!seen.has(route)){seen.add(route);result.push(r)}
     if(result.length===limit)break;
   }
