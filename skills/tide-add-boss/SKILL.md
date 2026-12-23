@@ -73,3 +73,7 @@ git status --short -- seasons data/catalog src/bookdata.js
 ```
 
 切換時自動建置 HTML。確認當期庫為 `private/tide/current/<ID>/boss.sqlite`。舊庫與對應建庫來源移入 `private/tide/archive/<舊ID>/`，可用 `--season 舊ID` 唯讀核對，續算需重新 activate 舊 ID。核對 `node tools/history.cjs success` 和 `node tools/history.cjs failures` 未混入上期紀錄。不要手改 lock.json 或強制將本機封存、SQLite、草稿、進度、產出 HTML 加入 Git。只回報期別、首領、資料版本、基準、移植數、驗證結果、啟用狀態和待確認項目。
+
+## 預演與正式紀錄
+
+新建及復刻期別從預演開始。啟用首領只切換期別，預演擊殺也存入 F。依[轉正指南](../../docs/gear-records-preview.md)查看各配裝組，取得使用者明確指示再轉 R1。未擊殺的 R1 只作開發基準。新期一般裝備預設全 23，按件授權不可跨季。理論結果依實際分配分組，不能自動轉 R。

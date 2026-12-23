@@ -30,12 +30,11 @@
   const tier=cases.map(tierOf),labels={...T.battle.tierNames,fixed:'固定劇本',primary:'單毒蛇 24',main24:'主輸出三件 24',all24:'雙輸出各三件 24',custom:'按件分配'};
   const caption=i=>tier[i].startsWith('past')?'先前 · '+cases[i].p.name.split(' · ')[1]:labels[tier[i]];
   const targets=Object.keys(counts).filter(k=>k!=='all').map(Number);
-  const best=(target,ref)=>index.get(scope.picks[target+'/'+ref])??-1;
   $('picks').innerHTML = targets
     .flatMap((target) =>
-      (fixed?['fixed']:['custom','primary','main24','all24','standard','weapon','gloves','both','crossWG','crossGW','partial']).map((ref) => {
-        const i = best(target, ref);
-        if (i < 0) return '';
+      Object.keys(scope.picks).filter(k=>k.startsWith(target+'/')).map(key=>{
+        const ref=key.split('/')[1],i=index.get(scope.picks[key]);
+        if (i == null) return '';
         const c = cases[i];
         const amount = c.kill ? c.total - c.p.hp : c.total;
         return (
@@ -259,7 +258,7 @@
                   c.title +
                   '</button>',
                 caption(i),
-                c.invalid?'已失效':c.kill ? 'T'+c.kill+' 擊殺未破紀錄' : '未擊殺',
+                c.invalid?'已失效':c.preview?(c.kill?'預演・已擊殺 T'+c.kill:'預演・未擊殺'):c.kill ? 'T'+c.kill+' 擊殺未破紀錄' : '未擊殺',
                 fmt(c.total),
                 '<span class="gold">' + gapText(c) + '</span>',
                 c.kill ? fmt(c.total - c.p.hp) : '—',
@@ -332,6 +331,7 @@
       '<h3>逐輪紀錄</h3>' +
       (c.rule==='carry71' ? '<p>SP 顯示消耗量／回合開始時可用量。上限為 30，當回合回復的 SP 從下一輪起可用。</p>' : '') +
       '<div class="actions" id="rounds"></div>';
+    showTheory($('summary'),c);
     const flag=document.createElement('button');
     flag.textContent=c.invalid?'失效 · '+c.reason:'有效';
     flag.title=c.invalid?'取得取消失效指令':'取得標記失效指令';

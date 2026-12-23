@@ -77,7 +77,7 @@ test('inverse search funds a checkpoint, verifies the full tail and reuses its p
   const miss=run('reverse --id F711 --damage 100000000000 --budget 32');
   assert(!miss.met&&miss.missing.damage===100000000000-miss.at.damage);
   const t15=run('reverse --id F501 --budget 24');
-  assert.equal(t15.goal.damage,95096371276);
+  assert.equal(t15.goal.damage,ctx.m.event.boss.hp); // R16 lacks a verifiable loadout.
   assert.deepEqual(get(ctx.db,t15.id).data.profile,get(ctx.db,'F501').data.profile);
 });
 

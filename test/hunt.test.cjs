@@ -129,7 +129,7 @@ test('one shared budget, exact accounting, verified improvements and human numbe
   const c=get(ctx.db,t15.best);
   assert.equal(c.target,15);
   assert.equal(c.total-ctx.m.event.boss.hp,t15.over);
-  assert.equal(ctx.m.benchmark.total+1-c.total,t15.gap);
+  assert.equal(ctx.m.event.boss.hp-c.total,t15.gap); // Panel-only R16 has no comparable grades.
   assert.deepEqual(c.data.profile,get(ctx.db,'F501').data.profile);
   verifyPlan(e,c,ctx.m);
 });

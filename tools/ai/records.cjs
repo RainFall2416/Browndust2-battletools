@@ -3,21 +3,13 @@ const {transaction}=require('./catalog.cjs');
 
 // replay_number is the append order shared by all workers. A challenge X row
 // can have a C alias in plan: only the canonical replay receives a number.
-function lockGrades(db){
-  if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='same_turn_grades'").get())return;
-  // Lock a verified record's refinement allocation, even if two workers
-  // reach the same kill turn simultaneously. The first faster kill may reset it.
+function legacyGrades(db){
   db.exec(`CREATE VIEW IF NOT EXISTS replay_grades AS
     SELECT id,json_array(json_extract(data,'$.ref'),json_extract(data,'$.primary'),
       json_extract(data,'$.profile.weapon'),json_extract(data,'$.profile.gloves')) AS grades
     FROM (SELECT id,data FROM plan UNION ALL
       SELECT json_extract(record,'$.id'),json_extract(record,'$.data') FROM trials_t13);
-    CREATE TRIGGER IF NOT EXISTS same_turn_grades BEFORE INSERT ON trophy
-    WHEN (SELECT grades FROM replay_grades WHERE id=NEW.uid) <>
-      (SELECT grades FROM replay_grades WHERE id=(
-        SELECT uid FROM trophy WHERE turn=NEW.turn AND uid NOT IN (SELECT uid FROM replay_flag)
-        ORDER BY total DESC LIMIT 1))
-    BEGIN SELECT RAISE(IGNORE); END;`);
+`);
 }
 // Materialize the challenge fingerprints once. A correlated JSON scan per
 // plan costs O(plans * trials) and used to stall both page builders.
@@ -42,8 +34,10 @@ function upgradeInput(db){
   });
 }
 function install(db,frozen){
+  const m=JSON.parse(db.prepare('SELECT manifest FROM boss').get().manifest);
+  const upgrade=()=>require('./competition.cjs').install(db,m);
   if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='trophy'").get()){
-    if(!frozen){upgradeInput(db);lockGrades(db)}
+    if(!frozen){upgradeInput(db);legacyGrades(db);upgrade()}
     return;
   }
   const create=()=>{
@@ -81,22 +75,25 @@ function install(db,frozen){
       FROM eligible_kill c WHERE c.id=REF AND NOT EXISTS(
         SELECT 1 FROM active_trophy t WHERE t.turn<c.kill OR (t.turn=c.kill AND t.total>=c.total))`;
     const add=db.prepare(award.replace('REF','?'));
-    for(const row of db.prepare('SELECT id FROM eligible_kill ORDER BY serial').all())add.run(row.id);
-    if(!frozen)db.exec(`CREATE TRIGGER award_replay AFTER INSERT ON replay_number BEGIN
-      ${award.replace('REF','NEW.uid')}; END;`);
+    if(m.workflow!==2)for(const row of db.prepare('SELECT id FROM eligible_kill ORDER BY serial').all())add.run(row.id);
+
   };
-  if(frozen)create();else transaction(db,()=>{create();lockGrades(db)});
+  if(frozen)create();else {transaction(db,()=>{create();legacyGrades(db)});upgrade()}
 }
 function standings({db,m}){
   const hp=m.event.boss.hp;
-  const records=db.prepare('SELECT * FROM active_trophy ORDER BY total').all();
+  const grouped=require('./competition.cjs').exists(db,'ranked');
+  const records=db.prepare(grouped?
+    "SELECT a.*,r.pool FROM active_trophy a LEFT JOIN real_record r ON 'R'||r.num=a.id ORDER BY a.turn,r.num,a.total":
+    'SELECT * FROM active_trophy ORDER BY total').all();
   const byTurn=new Map();
-  function add(id,turn,total){
-    byTurn.set(turn,{id,turn,total,over:total-hp});
+  for(const {id,turn,total,pool} of records){
+    const key=turn+'-'+(pool??'panel');
+    if(!byTurn.has(key)||byTurn.get(key).total<total)byTurn.set(key,{id,turn,total,over:total-hp,...(pool?{group:pool}:{})});
   }
-  for(const r of records)add(r.id,r.turn,r.total);
-  const best=[...byTurn.values()].sort((a,b)=>a.turn-b.turn);
-  return {current:best[0]??null,byTurn:best};
+  const best=[...byTurn.values()].sort((a,b)=>a.turn-b.turn).filter(r=>r.group||!records.some(a=>a.turn===r.turn&&a.pool));
+  const first=best[0];
+  return {current:first&&best[1]?.turn===first.turn?{turn:first.turn,groups:best.filter(r=>r.turn===first.turn).length}:first??null,byTurn:best};
 }
 function award(db,id){
   const row=db.prepare('SELECT num FROM trophy WHERE uid=? AND uid NOT IN (SELECT uid FROM replay_flag)').get(id);

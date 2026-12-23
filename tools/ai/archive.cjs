@@ -11,7 +11,7 @@ function number(db,c){
   return row.recordNum?'R'+row.recordNum:'F'+row.num;
 }
 function summary({db,m},won){
-  const filter=won?'r.won=1':'r.recordNum IS NULL';
+  const filter=won?'r.won=1 AND r.kill>0':'r.recordNum IS NULL';
   const count=db.prepare('SELECT count(*) n FROM replay_results r WHERE '+filter).get().n;
   const latest=db.prepare(`SELECT CASE WHEN r.recordNum IS NULL THEN 'F'||s.num ELSE 'R'||r.recordNum END id,
     r.target,r.total,r.kill,r.invalid FROM replay_results r JOIN replay_number s ON s.uid=r.id

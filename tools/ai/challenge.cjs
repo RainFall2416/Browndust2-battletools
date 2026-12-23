@@ -46,7 +46,7 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds,gear}){
   setup(db);
   const fixed=m.engine==='fixed-v1';
   if(!seeds&&!fixed&&!gear)require('./baseline.cjs').prepare(ctx);
-  seeds??=best(db,m,{target:13,tier:fixed?'fixed':gear??'primary',et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
+  seeds??=best(db,m,{target:13,tier:gear??(fixed?'fixed':'primary'),et:fixed?0:2,crit:fixed?+m.event.template.allCrit:1,limit:8}).filter(r=>!r.kill).map(r=>r.id);
   check(seeds.length>0&&new Set(seeds).size===seeds.length&&seeds.length<=16,'需 1～16 個不同種子');
   const e=engine(ctx), {history,layouts}=known(ctx,e);
   const pool=seeds.map(id=>{
@@ -110,9 +110,15 @@ function challenge(ctx,{target,rounds,budget,random=1,seeds,gear}){
       const data=e.encode(q);
       check(exact(inputKey(data),data.turns)===x.key&&signature(q)===x.route,'還原後軸不一致');
       replay(e,q,v);
+      if(ctx.preview&&picked){
+        const {insert}=require('./store.cjs');
+        insert(db,{id:'C'+x.key.slice(0,20),rule:m.rule,target:13,tier:seed.tier,seed:seed.id,total,
+          needed:m.event.boss.hp,kill:v.kill,damage:v.turns.map(t=>t.roundDamage),data});
+        continue;
+      }
       picked={id:'X'+batch.slice(0,8)+'-'+round,rounds,rule:m.rule,target:13,tier:seed.tier,seed:seed.id,total,
         needed:m.event.boss.hp,kill:v.kill,damage:v.turns.map(t=>t.roundDamage),data,exact:x.key,route:x.route};
-      break;
+      if(!ctx.preview)break;
     }
     check(picked,'第 '+round+' 輪無新合法軸，未通過。批次 '+batch);
     layouts.add(structure(picked.data.turns));

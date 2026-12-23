@@ -10,6 +10,7 @@ function create(ctx,{id,version,boss,benchmark,seeds}){
   check(id!==parse(path.join(active,'season.json')).id&&![draft(id),archived(id),home('current',id)].some(f=>fs.existsSync(f)),'期別已存在');
   const m=structuredClone(ctx.m);
   m.id=id;
+  m.workflow=2;
   m.refinement='ring24';
   m.catalog=version||m.catalog;
   const spec=parse(boss);
@@ -33,9 +34,8 @@ function create(ctx,{id,version,boss,benchmark,seeds}){
   const rows=seeds.map((ref,i)=>{
     const old=get(ctx.db,ref);
     check(old.rule===m.rule,'不支援舊規則 '+ref);
-    // Re-evaluate both allocations, never carry an old season's upgrade into this one.
-    const selected=require('./refinement.cjs').allocate(e,old.data);
-    check(selected,'兩種基準配裝均未通過 SP、存活及戰鬥核對 '+ref);
+    const inv=require('./inventory.cjs'),selected=inv.allocate(e,old.data,inv.empty);
+    check(selected,'全 23 基準未通過 SP、存活及戰鬥核對 '+ref);
     const {p}=selected;
     check(p.hp===b.hp,'首領設定不一致');
     const {v,total}=simulate(e,p);
@@ -46,7 +46,7 @@ function create(ctx,{id,version,boss,benchmark,seeds}){
       if(!index.has(key)){index.set(key,units.length);units.push(u)}
       return index.get(key);
     });
-    return json({id:'F'+(i+1),rule:m.rule,tier:'primary',title:'移植種子 '+ctx.m.id+'/'+ref,
+    return json({id:'F'+(i+1),rule:m.rule,tier:inv.tier(e,selected),title:'移植種子 '+ctx.m.id+'/'+ref,
       target:old.target,total,needed:goal(m,old.target),kill:v.kill,damage:v.turns.map(t=>t.roundDamage),data});
   });
   return saveDraft(m,pinned,rows,units);
@@ -91,6 +91,7 @@ function activate(id){
       check(!require('./loop.cjs').list(ctx.db).some(r=>r.running),'請先停止持續搜尋，等該批完成後再換季');
       for(const dir of [ctx.folder,ctx.dir])check(fs.realpathSync(dir)===dir&&!fs.lstatSync(dir).isSymbolicLink(),'請使用專案內的實體期別目錄');
       if(!ctx.frozen){
+        check(!require('./preview.cjs').busy(ctx.db),'仍有寫入中工作');
         check(!ctx.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy,'仍有連線使用首領庫');
         check(ctx.db.prepare('PRAGMA journal_mode=DELETE').get().journal_mode==='delete','首領庫無法封存');
       }

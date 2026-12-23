@@ -11,16 +11,24 @@ const isAll=d=>JSON.stringify([d.ref,d.primary,d.profile?.weapon,d.profile?.glov
 // from a comparison replay. A full same-turn record always takes priority.
 function resolve(ctx,target,record,gear,input){
   const {db,m}=ctx;
-  const bound=record?.turn===target&&record.id!==m.benchmark.ref?require('./store.cjs').get(db,record.id):null;
-  const mode=gear??(bound?'locked':!input&&m.id==='water-001'?inventory.empty:input?.tier==='main24'||m.refinement==='single24'?'main24':
+  const baseline=gear==='locked'&&db.prepare('SELECT 1 FROM trophy WHERE num=1 AND turn=0 AND uid NOT IN (SELECT uid FROM replay_flag)').get();
+  const ref=record?.id&&record.turn<=target&&record.id!==m.benchmark.ref?record.id:baseline?'R1':null;
+  const bound=ref?require('./store.cjs').seed(db,ref):null;
+  if(bound)check(bound.target===target,'原軸目標長度不符');
+  if(bound&&ctx.group)check(db.prepare('SELECT 1 FROM usable_rank WHERE pool=? AND uid=?').get(ctx.group,bound.id),'原軸同級組不符');
+  const mode=gear??(bound?'locked':!input?inventory.empty:m.engine==='fixed-v1'?'original':input?.tier==='main24'||m.refinement==='single24'?'main24':
     input&&input.tier!=='primary'?'original':'ring24');
   check(!gear||inventory.automatic(gear)||['ring24','main24','all24','locked'].includes(gear),'gear 請用 auto、ring24、main24、all24 或 locked');
   check(mode!=='locked'||bound,'locked 需要同回合有效紀錄的完整配裝，面板不能代替原裝');
   check(!bound||mode==='locked','同回合刷新須使用 --gear locked');
   if(inventory.automatic(mode)){
-    check(m.id==='water-001','按件分配目前適用 water-001');
-    check(mode===inventory.empty||target===13&&(!record||record.turn>target),'僅允許縮短回合時升裝');
+    check(['water-v1','fixed-v1'].includes(m.engine),'引擎未提供配裝介面');
+    check(mode===inventory.empty||(!record||record.turn>target),'僅允許縮短回合時升裝');
     return {mode,tier:mode,bound};
+  }
+  if(m.engine==='fixed-v1'){
+    check(['locked','original'].includes(mode),'固定劇本請用件數或鎖裝');
+    return {mode,tier:'fixed',bound};
   }
   if(mode==='all24'){
     check(m.id==='water-001'&&target===13&&(!record||record.turn>target),'all24 僅供本期 T13 縮短回合');
@@ -50,7 +58,7 @@ function inspect(e,c,mode){
   };
   const i=c.data.primary;
   if(inventory.automatic(mode))return inventory.inspect(e,p,mode);
-  if(Array.isArray(i)){
+  if(e.fixed||Array.isArray(i)){
     check(mode==='locked'||mode==='original','自訂配裝與指定配裝不符');
     const {limits,...actual}=inventory.inspect(e,p,'auto-7-7-7');
     return actual;

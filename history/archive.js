@@ -12,7 +12,8 @@
     node.title=c.invalid?'取得取消失效指令':'取得標記失效指令';
   };
   const current=payload.board?.current;
-  if(current)$('#leader').textContent=current.id+' · T'+current.turn+' · 溢傷 '+current.over.toLocaleString('zh-TW');
+  if(current?.groups)$('#leader').textContent='最快 T'+current.turn+' · '+current.groups+' 組分別比較';
+  else if(current)$('#leader').textContent=current.id+' · T'+current.turn+' · 溢傷 '+current.over.toLocaleString('zh-TW');
   const live = $('#live'), pick = $('#recent');
   if (highlights.length) {
     const button = document.createElement('button');
@@ -20,7 +21,7 @@
     button.textContent = '本期紀錄 · ' + highlights.length;
     $('header .tools').prepend(button);
     const digits = n => n.toLocaleString('zh-TW');
-    const title = c => [c.id.replace(/^F(\d)$/,'F0$1'), 'T'+c.kill, c.title, c.invalid?'已失效':c.id===current?.id?'目前最佳':'曾破紀錄','溢傷 '+digits(c.over)].join('　');
+    const title = c => !c.kill?c.id+' · 開發基準・未擊殺'+(c.invalid?' · 已失效':''):[ c.id.replace(/^F(\d)$/,'F0$1'), 'T'+c.kill, c.title, c.invalid?'已失效':c.id===current?.id?'目前最佳':'曾破紀錄','溢傷 '+digits(c.over)].join('　');
     for (const [i,c] of highlights.entries()) pick.add(new Option(title(c),i));
     function show() {
       const c = highlights[pick.selectedIndex], p = Tide.clean(c.p), v = tideFinish(Tide.simulate(p),p);
@@ -30,7 +31,8 @@
         v.turns.every((t,j)=>!t.blocked && t.roundDamage===c.damage[j]) && v.total-v.turns.at(-1).secondTick===c.total;
       $('#saveLive').disabled = $('#imageLive').disabled = !ok;
       $('#imageLive').onclick=()=>TideSheet.download(TideSheet.live(Tide,c,p,v));
-      $('#score').textContent = ok ? c.note+' 逐輪重播一致。'+(c.invalid?'已停用。':'T'+c.kill+' 溢傷 '+digits(c.over)) : '重播不一致，請重新驗證資料。';
+      $('#score').textContent = ok ? c.note+' 逐輪重播一致。'+(c.invalid?'已停用。':!c.kill?'開發基準・未擊殺':'T'+c.kill+' 溢傷 '+digits(c.over)) : '重播不一致，請重新驗證資料。';
+      showTheory(live,c);
       const controls = $('#liveTurns'), detail = $('#liveDetail');
       controls.replaceChildren();
       detail.replaceChildren();

@@ -1,7 +1,7 @@
 'use strict';
 const {check,json,transaction}=require('./catalog.cjs');
 const {seed,engine,insert,inputKey,exact,goal,best}=require('./store.cjs');
-const {standings,award,better}=require('./records.cjs');
+const {award,better}=require('./records.cjs');
 const {number}=require('./archive.cjs');
 const {verifyPlan,replay}=require('./replay.cjs');
 const {changes,point,search}=require('./reverse.cjs');
@@ -181,6 +181,10 @@ function explore(ctx,o){
         const sim=e.T.simulate(a.p);
         if(!valid(e,sim,d.turns.length)){reason??=sim.native16?failure(sim):'專項引擎不支援此組合或動作';continue}
         const total=sim.total-sim.turns.at(-1).secondTick;
+        if(ctx.preview){
+          replay(e,a.p,sim);
+          save(ctx,{data:a.data,v:sim,total,kill:sim.kill},[c.id,...parents.map(b=>b.id)]);
+        }
         if(!start||better(sim.kill,total,start.kill,start.total))start={p:a.p,d:a.data,total,kill:sim.kill};
       }
     }
@@ -199,8 +203,11 @@ function explore(ctx,o){
 }
 
 function run(ctx,cmd,o){
-  const {db,m}=ctx,e=engine(ctx),record=standings(ctx).current;
+  const {db,m}=ctx,e=engine(ctx);
   const requested=o.id&&seed(db,o.id),target=o.target??requested?.target??m.target??13;
+  const competition=require('./competition.cjs');
+  const group=requested&&db.prepare('SELECT pool FROM ranked WHERE uid=?').get(requested.id)?.pool;
+  const record=competition.record(ctx,target,group);
   const et=o.et??(e.fixed?0:requested?requested.data.units.length-7:2);
   check([13,15].includes(target)&&(!requested||requested.target===target&&requested.rule===m.rule),'請用當期規則、同目標的種子');
   check(e.fixed?et===0&&cmd!=='explore':[1,2].includes(et)&&(!requested||requested.data.units.length===7+et),'ET 或引擎不相容');
@@ -211,7 +218,8 @@ function run(ctx,cmd,o){
   check(readonly||target!==15||!record||record.turn>=15,'已取得較短回合，停止搜尋 T15');
   let c=requested,candidates;
   if(e.fixed){
-    const id=c?.id??best(db,m,{target,tier:'fixed',et,crit:+m.event.template.allCrit})[0]?.id;
+    const id=!readonly&&(!c||o.gear)?require('./fixed-search.cjs').selection(ctx,target,record,o.gear,c?[c.id]:[]).leader.id:
+      c?.id??best(db,m,{target,tier:'fixed',et,crit:+m.event.template.allCrit})[0]?.id;
     check(id,'無有效種子');
     c=seed(db,id);
   }else if(!c||!readonly){
@@ -226,7 +234,7 @@ function run(ctx,cmd,o){
   check(o.start===undefined||o.start<=p.cap,'start 超過 SP 上限');
   check(o.protect===undefined||!e.fixed&&o.protect>=1&&o.protect<=p.units.length,'protect 請用水王隊員格號，從 1 起算');
   check(cmd!=='constraint'||!o.turn||o.turn<=(v.kill||c.target),'已擊殺，該回合沒有行動');
-  const required=target===15&&record?record.total+1:p.hp;
+  const required=competition.threshold(db,record,p.hp);
   const excluded=new Set(db.prepare('SELECT exact FROM excluded_input').all().map(x=>x.exact));
   const info={...ctx,c,e,p,v,candidates,required,excluded,gear:o.gear};
   const result=({cause,reverse,explore,constraint:diagnose})[cmd](info,o);

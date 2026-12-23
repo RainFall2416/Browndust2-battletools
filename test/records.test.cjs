@@ -52,12 +52,12 @@ test('atomic records, shorter turns, invalidation, stable R and X aliases',()=>{
   assert.equal(add('H',13,11,hp+1),'R21');
   assert.equal(add('I',13,13,hp+100),undefined);
   assert.equal(top().turn,11);
-  assert.deepEqual(standings(ctx).byTurn.map(c=>c.id),['R21','R20','R18']);
+  assert.deepEqual(standings(ctx).byTurn.map(c=>c.id),['R21','R19','R20','R18']);
   assert.equal(get(db,'R21').id,'H');
   assert.equal(number(db,get(db,'H')),'R21');
   const flag=db.prepare('INSERT INTO replay_flag VALUES(?,?,unixepoch())');
   flag.run('H','game mismatch');
-  assert.equal(top().id,'R20');
+  assert.deepEqual(top(),{turn:13,groups:2});
   assert.throws(()=>seed(db,'R21'));
   assert.equal(get(db,'R21').id,'H');
   assert.equal(add('J',13,13,hp+15),'R22');
@@ -78,11 +78,26 @@ test('atomic records, shorter turns, invalidation, stable R and X aliases',()=>{
   assert.equal(read('failures').count,1139);
   assert.equal(db.prepare('SELECT count(*) n FROM trophy').get().n,8);
   const upgraded={weapon:24,gloves:24};
-  assert.equal(add('Upgrade',13,11,hp+100,upgraded),undefined);
-  assert.equal(top().id,'R24');
-  assert.equal(add('Shorter',13,9,hp+10,upgraded),'R25');
-  assert.equal(add('Downgrade',13,9,hp+100),undefined);
-  assert.equal(add('Same',13,9,hp+20,upgraded),'R26');
+  assert.equal(add('Upgrade',13,11,hp+100,upgraded),'R25');
+  assert.equal(db.prepare('SELECT count(distinct pool) n FROM real_record WHERE kill=11').get().n,2);
+  assert.equal(add('Shorter',13,9,hp+10,upgraded),'R26');
+  assert.equal(add('Downgrade',13,9,hp+100),'R27');
+  // Cross-grade work still pending, so the existing group cannot refresh yet.
+  assert.equal(add('Same',13,9,hp+20,upgraded),undefined);
+  assert(db.prepare("SELECT 1 FROM waiting WHERE uid='Same'").get());
+  // A confirmed comparison cell can block renewal but never becomes a replay.
+  const high=db.prepare("SELECT * FROM ranked WHERE uid='Upgrade'").get();
+  db.exec("UPDATE theory_source SET reason='unavailable'; UPDATE theory_source SET series='fixture',reason=NULL WHERE uid='Downgrade'");
+  db.prepare('INSERT INTO theory_job VALUES(?,?,?,?,?)').run('fixture','[]','[]',1,1);
+  db.prepare('INSERT INTO theory_cell VALUES(?,?,?,?,?,?,?,?)').run('fixture',0,high.pool,high.grades,9,hp+21,null,'test');
+  require('../tools/ai/theory.cjs').drain(ctx,1);
+  assert.equal(award(db,'Same'),undefined);
+  assert.equal(add('Tie',13,9,hp+21,upgraded),undefined);
+  assert.equal(add('Beyond',13,9,hp+22,upgraded),'R28');
+  flag.run('Downgrade','exclude source');
+  assert.equal(db.prepare('SELECT count(*) n FROM reference').get().n,0);
+  db.exec("DELETE FROM replay_flag WHERE uid='Downgrade'");
+  assert.equal(db.prepare('SELECT count(*) n FROM reference').get().n,1);
 
 });
 test('a disabled representative and a disabled F seed remain replayable on an isolated copy',()=>{

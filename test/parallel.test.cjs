@@ -30,7 +30,9 @@ test('two independent CLI controllers share a single boss and finish without pen
   for(const r of results){
     assert.equal(r.state,'complete');
     assert.equal(r.batches,1);
-    assert.equal(r.tier,'auto-0-0-0');
+    // T15 creates the first reproducible all-23 record during preparation.
+    assert.equal(r.tier,r.target===15?'custom':'auto-0-0-0');
+    assert.equal(r.gear,r.target===15?'locked':'auto-0-0-0');
     assert.deepEqual(r.loadout.used,[0,0,0]);
     assert(r.prepared>0);
     assert.equal(r.proposals,8192);

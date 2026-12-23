@@ -10,6 +10,7 @@ const inventory=require('./inventory.cjs');
 const version=hash(['./strategy.cjs','./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
 
 function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
+  if(ctx.m.engine==='fixed-v1')return require('./fixed-search.cjs').selection(ctx,target,record,gear,requested);
   const {db,m}=ctx;
   const input=requested.map(id=>seed(db,id));
   const resolved=require('./gear.cjs').resolve(ctx,target,record,gear,input[0]);
@@ -42,12 +43,12 @@ function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
   check(candidates.length,'本期無可用種子');
   candidates.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total);
   let lock=all?allGrades:undefined;
-  if(target===15||bound){
+  if(target===15||bound||auto||ctx.group){
     // Resolve the grade view once, not one UNION / trial JSON scan per seed.
-    const grades=new Map(db.prepare('SELECT id,grades FROM replay_grades').all().map(r=>[r.id,r.grades]));
+    const grades=new Map(db.prepare('SELECT uid id,pool grades FROM ranked').all().map(r=>[r.id,r.grades]));
     const key=id=>grades.get(id);
-    lock=key(bound?.id||input[0]?.id||candidates[0].id);
-    check(lock,'找不到 T15 裝備等級');
+    lock=ctx.group??key(bound?.id||input[0]?.id||candidates[0].id);
+    check(lock&&(!bound||key(bound.id)===lock),'找不到同級原裝');
     check(input.every(c=>key(c.id)===lock),'同回合刷溢傷須固定裝備分數');
     candidates=candidates.filter(c=>key(c.id)===lock);
     check(candidates.length,'查無相同裝備分數的 T15 起點');
@@ -148,10 +149,11 @@ async function hunt(ctx,o){
   const started=performance.now();
   check(o.phase===undefined||phases.includes(o.phase),'phase 請用 local、splice、burst 或 range');
   const {target=13,budget=300000,workers=Math.min(require('node:os').availableParallelism(),budget>=40000?4:2),et=2,seeds=[],random=randomInt(0x100000000)}=o;
-  check(ctx.m.engine==='water-v1','hunt 目前限定 water-v1');
+  if(ctx.m.engine==='fixed-v1')return require('./fixed-search.cjs').hunt(ctx,o);
   check(target===13||target===15,'hunt 支援 T13、T15');
-  const record=require('./records.cjs').standings(ctx).current;
-  check(target!==15||!record||record.turn>=15,'已取得較短回合，停止搜尋 T15 溢傷');
+  ctx.group=o.group;
+  const record=require('./competition.cjs').record(ctx,target,o.group);
+  check(target!==15||!record||record.turn>=15||record.pool,'已取得較短回合，停止搜尋 T15 溢傷');
   check(target===13||o.groups===undefined,'失敗分組僅適用 T13');
   check(et===1||et===2,'ET 只可為 1 或 2');
   check(random>=0&&random<=0xffffffff&&Number.isInteger(random),'random 超出範圍');
@@ -165,7 +167,7 @@ async function hunt(ctx,o){
   const {db}=ctx;
   const label=id=>require('./archive.cjs').number(db,get(db,id));
   const hp=ctx.m.event.boss.hp;
-  const goal=target===15&&record?record.total+1:hp;
+  const goal=require('./competition.cjs').threshold(db,record,hp);
 
   const fronts=!teams&&!seeds.length?strategy.diversify(choices,anchors,focus,random):undefined;
   const weights=strategy.weights(trend.history,trend.stale);
@@ -203,7 +205,7 @@ async function hunt(ctx,o){
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),
     ...(results.some(r=>r.status==='busy'||r.status==='cached')?{idle:results.filter(r=>['busy','cached'].includes(r.status)).length}:{}),
     ...(improved?{changed:[label(improved.seed),label(improved.best)]}:{}),
-    best:label(best.best),effects:best.effects,gap:best.kill&&best.kill<target?hp-best.total:goal-best.total,
+    best:label(best.best),effects:best.effects,gap:best.kill&&best.kill<(record?.turn??target)?hp-best.total:goal-best.total,
     gain:leader.kill&&leader.kill!==best.kill?0:Math.max(0,best.total-leader.total),
     ...(best.kill?{kill:best.kill}:{}),record:results.find(r=>r.record)?.record,won:results.some(r=>r.won)};
 }

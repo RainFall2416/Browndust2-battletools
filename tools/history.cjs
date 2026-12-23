@@ -36,7 +36,10 @@ function offlineCode(name,m){
   if(name!=='src/bookdata.js')return read(name);
   return require('./ai/season.cjs').offline(m).replace(/"pages":\[[^\]]*\]/g,'"pages":[]');
 }
-function buildHistory({m,records,parameters,highlights,board,reference}=snapshot()) {
+function theoryData(theory=[]){
+  return theory.map((r,i)=>'<script type="application/json" id="theory-'+i+'">'+JSON.stringify(r).replaceAll('<','\\u003c')+'</script>').join('');
+}
+function buildHistory({m,theory,records,parameters,highlights,board,reference}=snapshot()) {
   // Wrap each distinct archived CommonJS module once. Normalize LF before computing the inline hash.
   const {core,raidRules}=require('./build.cjs');
   const paths = [...new Set(Object.values(sources))];
@@ -62,7 +65,7 @@ function buildHistory({m,records,parameters,highlights,board,reference}=snapshot
     read('history/data.js'),read('history/core.js'),
     ...(highlights.length?core.filter(p=>!raidRules.includes(p)):['src/battle.js','src/planner.js','src/names.js','src/teams.js'])
        .map(name=>offlineCode(name,m)),
-    read('history/finish.js'),read('history/sheet.js'),read('history/archive.js'),
+    read('history/finish.js'),read('history/sheet.js'),read('history/theory.js'),read('history/archive.js'),
   ].join('\n;\n');
   const style = read('history/archive.css');
   if (/<\/(?:script|style)\b/i.test(code + style)) throw Error('Unexpected closing tag');
@@ -72,11 +75,11 @@ function buildHistory({m,records,parameters,highlights,board,reference}=snapshot
     .replace('__BOSS__',()=>label(m))
     .replace('__PAYLOAD__', () => JSON.stringify({records,parameters,highlights,board,reference,season:m.id,boss:m.event.boss.name}).replaceAll('<', '\\u003c'))
     .replace("script-src 'unsafe-inline'", () => "script-src 'sha256-" + sha + "'")
-    .replace('<!--ARCHIVE_CODE-->', () => '<script>' + code + '</script>')
+    .replace('<!--ARCHIVE_CODE-->', () => theoryData(theory)+'<script>' + code + '</script>')
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->');
 }
-function* buildFailures({m,failures,board}) {
-  const code = [...require('./build.cjs').core,'history/finish.js','history/sheet.js','history/failures.js'].map(name=>offlineCode(name,m)).join('\n;\n');
+function* buildFailures({m,theory,failures,board}) {
+  const code = [...require('./build.cjs').core,'history/finish.js','history/sheet.js','history/theory.js','history/failures.js'].map(name=>offlineCode(name,m)).join('\n;\n');
   if (/<\/script\b/i.test(code)) throw Error('Unexpected closing tag in source');
   const html=read('history/failures.html');
   const best=board.current;
@@ -84,12 +87,12 @@ function* buildFailures({m,failures,board}) {
   const template=html.replace('<body>',()=>'<body data-season="'+m.id+'">').replace('<!--STATS-->',()=>fs.existsSync(stats)?read(stats).trim():'')
     .replace(/<p>這裡收錄完整執行.*?<\/p>/,s=>m.engine==='fixed-v1'?
       '<p>固定劇本 · T'+m.target+' 我方回合結束前擊殺'+(m.benchmark.ref==='kill'?'':'並超過 '+m.benchmark.total+' 傷害')+'。末輪不計敵方回合末傷害。</p>':s)
-    .replace(/<p>純輔助的魔獸裝.*?<\/p>/,s=>m.engine==='fixed-v1'?'<p>全程採用建檔時核對的裝備等級。</p>':
+    .replace(/<p>純輔助的魔獸裝.*?<\/p>/,s=>m.engine==='fixed-v1'?'<p>各軸依實際配裝重播，依部位與隊員槽分組比較。</p>':
       m.refinement==='single24'?'<p>主輸出武器、毒蛇之手及手部 24 分，其餘一般裝備 23 分，純輔助魔獸裝另計。</p>':
       '<p>新搜尋按提供的 24 分武器、毒蛇之手與手部件數分配，未指定的一般裝備為 23 分。純輔助的魔獸裝維持固定分數。既有排軸依原配裝重播。</p>')
     .replace(/<p>技能以 \+5 模擬.*?<\/p>/,s=>m.engine==='fixed-v1'?'':s)
     .replace('__BOSS__',()=>label(m))
-    .replace('__BASELINE__',()=>best?'目前最快 T'+best.turn+'，溢傷 '+best.over.toLocaleString('zh-TW')+'。':'本期尚未擊殺。')
+    .replace('__BASELINE__',()=>best?.groups?'最快 T'+best.turn+'，分 '+best.groups+' 組比較。':best?'目前最快 T'+best.turn+'，溢傷 '+best.over.toLocaleString('zh-TW')+'。':'本期尚未擊殺。')
     .replace('<!doctype html>', () => '<!doctype html>\n<!--\n' + read('LICENSE') + '-->')
     .replace('/*CSS*/', () => read('history/archive.css'))
     .replace("'__HASH__'", () => "'sha256-"+createHash('sha256').update(code).digest('base64')+"'" )
@@ -99,7 +102,7 @@ function* buildFailures({m,failures,board}) {
   const {scope,blocks,initial}=require('./ai/failure-window.cjs').windowFor(failures);
   const [head,tail]=parts[0].split('<!--WINDOW-->');
   if(tail===undefined)throw Error('Expected failure log window');
-  yield head+'<script id="scope" type="application/json">'+JSON.stringify(scope).replaceAll('<','\\u003c')+'</script>';
+  yield head+theoryData(theory)+'<script id="scope" type="application/json">'+JSON.stringify(scope).replaceAll('<','\\u003c')+'</script>';
   for(const {first,last,targets,payload} of blocks)
     yield '<script type="application/octet-stream" class="older" data-first="'+first+'" data-last="'+last+'" data-targets="'+targets+'">'+payload+'</script>';
   let chunk=tail+'[',sep='';

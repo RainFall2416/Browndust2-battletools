@@ -11,7 +11,7 @@ const strategies=['order','position','skill','burst'];
 const version=hash(read(__filename)+read(require.resolve('./replay.cjs'))+read(require.resolve('./constraint.cjs')));
 const chunkSize=512;
 function jobId(ctx,seed,mode,random){
-  return hash([ctx.scope,version,seed.exact,mode,random,ctx.db.prepare('SELECT uid FROM replay_flag ORDER BY uid').all()]).slice(0,24);
+  return hash([ctx.scope,ctx.preview??false,version,seed.exact,mode,random,ctx.db.prepare('SELECT uid FROM replay_flag ORDER BY uid').all()]).slice(0,24);
 }
 // Keep one compact undo list per live batch. The large fingerprint index
 // is written once per proposal, never rewritten just to clear an owner.
@@ -104,14 +104,14 @@ function ask(message){
     parentPort.postMessage(message);
   });
 }
-async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initial}){
+async function run({preview,m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initial}){
   const counters=['hits','blocked','probes','switches','grafts','graftValid','verified'];
   for(const key of counters)s[key]??=0;
   const before={...s};
   const byPhase={};
   const report=status=>({byPhase,seed:ref,job:id,status,attempted:s.attempted,computed:s.evaluated-before.evaluated,
     duplicates:s.attempted-before.attempted-(s.evaluated-before.evaluated),screened:s.screened-before.screened,
-    ...(policy?Object.fromEntries(counters.map(k=>[k,s[k]-before[k]])):{}),
+    ...Object.fromEntries(counters.map(k=>[k,s[k]-before[k]])),
     best:s.bestId,effects:s.effects,kill:s.bestKill,total:s.best,record:s.record,gap:(s.bestKill&&s.bestKill<seed.target?m.event.boss.hp:seed.needed)-s.best,won:!!s.won});
   if(!owner)return report(state);
   const e=engine({m,pinned});
@@ -206,27 +206,30 @@ async function run({m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initia
         // on a state-cache hit. Logging the entire search would be expensive.
         const bound=screenScore(z,seed.target);
         if(bound>=s.best*0.98)s.arms[arm][1]++;
-        if(!better(z.kill,bound,s.bestKill,s.best))continue;
+        if(!preview&&!better(z.kill,bound,s.bestKill,s.best))continue;
         const score=!e.fixed&&seed.target===15&&!z.kill
           ?screenScore(k.evaluate(x,true),seed.target):bound;
-        if(!better(z.kill,score,s.bestKill,s.best))continue;
+        if(!preview&&!better(z.kill,score,s.bestKill,s.best))continue;
         const q=e.validateNew(k.restore(x));
         const v=e.T.simulate(q);
         if((!e.fixed&&!v.native16)||!complete(v,turns.length))continue;
         const total=v.total-v.turns.at(-1).secondTick;
-        if(total!==score||v.kill!==z.kill||!better(v.kill,total,s.bestKill,s.best))continue;
+        if(total!==score||v.kill!==z.kill||!preview&&!better(v.kill,total,s.bestKill,s.best))continue;
         const data=e.encode(q);
         check(exact(inputKey(data),data.turns)===key,'重建動作不符');
         const decoded=e.decode(data), checked=simulate(e,decoded);
         check(checked.total===total&&checked.v.kill===v.kill,'精簡輸入重播不符');
         replay(e,decoded,v);
         s.verified++;
-        s.best=total;
-        s.effects=edits(p,seed.data,data).effects;
-        s.bestId='C'+key.slice(0,20);
-        s.bestKill=v.kill;
-        anchor=turns;
-        improvements.push({id:s.bestId,rule:m.rule,tier:seed.tier,target:seed.target,total,needed:seed.needed,kill:v.kill,
+        const uid='C'+key.slice(0,20);
+        if(better(v.kill,total,s.bestKill,s.best)){
+          s.best=total;
+          s.effects=edits(p,seed.data,data).effects;
+          s.bestId=uid;
+          s.bestKill=v.kill;
+          anchor=turns;
+        }
+        improvements.push({id:uid,rule:m.rule,tier:seed.tier,target:seed.target,total,needed:seed.needed,kill:v.kill,
           data,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id});
       }
       if(policy)for(const key of ['hits','blocked','probes'])
@@ -250,7 +253,7 @@ function writer(db,stats,gear){
   const renew=db.prepare('UPDATE job SET expires=unixepoch()+120 WHERE id=? AND owner=?');
   const commit=db.prepare('UPDATE job SET checkpoint=?,expires=unixepoch()+120 WHERE id=? AND owner=?');
   const finish=db.prepare('DELETE FROM pending_batch WHERE owner=?');
-  const faster=db.prepare('SELECT 1 FROM active_trophy WHERE turn<15 LIMIT 1');
+  const faster=db.prepare("SELECT 1 FROM real_record WHERE kill<15 AND json_extract(family,'$[0]')<15 LIMIT 1");
   return (id,owner,target,message)=>{
     const start=performance.now();
     return transaction(db,()=>{
@@ -290,7 +293,7 @@ async function lane(ctx,write,{seed:ref,budget,random,policy},mode){
   check(seed.rule===m.rule,'新搜尋不允許沿用舊規則 '+ref);
   const id=jobId(ctx,seed,policy?[mode,policy]:mode,random);
   const {owner,s,state}=claim(db,id,seed,{mode,random,policy},budget);
-  const data={m,pinned,ref,budget,mode,policy,id,seed,owner,s,state};
+  const data={preview:ctx.preview,m,pinned,ref,budget,mode,policy,id,seed,owner,s,state};
   if(!owner)return run(data);
   try{
     data.initial=usable(db,s.bestId).data.turns;
@@ -317,19 +320,19 @@ async function lane(ctx,write,{seed:ref,budget,random,policy},mode){
 }
 // Split a hunt budget over independent RNG streams. Plain solve retains
 // one cumulative checkpoint per seed, even when worker counts change.
-function lanes({seeds,random,budget,policies,budgets,workers}){
+function lanes({parallel,seeds,random,budget,policies,budgets,workers}){
   const jobs=seeds.map((seed,i)=>({seed,budget:budgets?.[i]??budget,random,policy:policies?.[i],count:1}));
-  if(policies){
+  if(policies||parallel){
     for(let n=jobs.length;n<workers;n++){
       const job=jobs.reduce((a,b)=>a.budget/a.count>=b.budget/b.count?a:b);
-      if(job.budget/(job.count+1)<4096)break;
+      if(job.budget/(job.count+1)<(parallel?8:4096))break;
       job.count++;
     }
   }
   return jobs.flatMap(({seed,budget,random,policy,count})=>Array.from({length:count},(_,lane)=>({
     seed,budget:Math.floor(budget/count)+(lane<budget%count?1:0),
     random:(random+Math.imul(lane,0x9e3779b1))>>>0,
-    policy:count===1?policy:{...policy,offset:(policy.offset+lane)%(policy.schedule?.length??require('./adaptive.cjs').phases.length),
+    policy:!policy||count===1?policy:{...policy,offset:(policy.offset+lane)%(policy.schedule?.length??require('./adaptive.cjs').phases.length),
       pieces:policy.pieces.filter((_,i)=>i%count===lane)}
   })));
 }
@@ -362,7 +365,7 @@ async function solve(ctx,options){
   if(failed)throw failed.reason;
   const sum=key=>results.reduce((a,r)=>a+r[key],0);
   const ranked=results.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total||a.seed.localeCompare(b.seed));
-  if(options.policies)return ranked;
+  if(options.policies||options.parallel)return ranked;
   return {season:ctx.m.id,groups:results.length,computed:sum('computed'),duplicates:sum('duplicates'),
     screened:sum('screened'),busy:results.filter(r=>r.status==='busy').length,
     cached:results.filter(r=>r.status==='cached').length,wins:results.filter(r=>r.won).map(r=>r.record),
@@ -372,4 +375,4 @@ if(!isMainThread){
   run(workerData).then(value=>parentPort.postMessage({done:true,value}),
     e=>parentPort.postMessage({done:true,error:e.message}));
 }
-module.exports={solve,rows,mutate,lanes};
+module.exports={release,solve,rows,mutate,lanes};

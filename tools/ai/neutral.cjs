@@ -8,7 +8,7 @@ const applicable=f=>f.kind!=='prop'&&f.kind!=='light';
 function neutral(spec,id){
   const plans=initial(spec,id);
   const B=require('../../src/planner.js').battle;
-  require('./refinement.cjs').checkLevels(B,plans[0].units);
+  require('./inventory.cjs').levels(B,plans[0].units);
   for(const p of plans)for(const u of p.units){
     for(const s of u.skills)s.fx=s.fx.filter(applicable);
     // The standard planner adds equipment ADMG at the point of impact.

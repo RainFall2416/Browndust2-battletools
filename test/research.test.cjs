@@ -112,6 +112,14 @@ test('cold start without a prior boss returns to cheap queries, replay, search, 
   send('boss-lock',next);
   run('season-activate --id '+next.id);
   assert(fs.existsSync(path.join(state,'archive',id,'boss.sqlite')));
+  assert.equal(run('success','history').newWins,0);
+  assert.equal(run('failures','history').count,1);
+  const ready=run('preview-prepare --season '+next.id);
+  assert.equal(ready.id,'F1');
+  const promote='preview-confirm --season '+next.id+' --id F1 --revision '+ready.revision;
+  assert.throws(()=>run(promote+'bad'));
+  assert.equal(run(promote).to,'R1');
+  assert.equal(run(promote).to,'R1');
   assert.equal(run('success','history').newWins,1);
   assert.equal(run('failures','history').count,0);
   assert.equal(run('boss-gaps --id '+id).notes,1);
@@ -144,16 +152,16 @@ test('draft a first roster without history, explore replacements and require rea
   const draft=JSON.parse(fs.readFileSync(path.resolve(root,first.file),'utf8'));
   const main=first.top[0].carries[0];
   for(const u of draft.team)assert.deepEqual(u.equipment.map(e=>e.override),
-    u.name===main?[23,23,23,24,23]:[23,23,23,23,23]);
+    [23,23,23,23,23]);
   const raised=structuredClone(draft);
   raised.team.find(u=>u.name!==main).equipment[0].override=24;
-  assert.throws(()=>send('boss-probe',raised),/主輸出/);
+  assert.equal(send('boss-probe',raised).ready,false);
   const old=structuredClone(draft);
   old.team.find(u=>u.name===main).equipment[4].override=24;
-  assert.throws(()=>send('boss-probe',old),/毒蛇之手/);
+  assert.equal(send('boss-probe',old).ready,false);
   const missing=structuredClone(draft);
-  missing.team.find(u=>u.name===main).equipment[3].override=23;
-  assert.throws(()=>send('boss-probe',missing),/缺少主輸出/);
+  missing.team.find(u=>u.name===main).equipment[1].override=24;
+  assert.throws(()=>send('boss-probe',missing),/一般裝備/);
   const probe=send('boss-probe',draft);
   assert.equal(probe.ready,false);
   assert.deepEqual(probe.missing,[1]);
@@ -184,5 +192,61 @@ test('single-neutral ignores property and light bonuses, but keeps other effects
   for(const skill of ['Morpeah_1','Morpeah_2']){
     spec.team[0]={name:'墨菲亞',skills:[{id:skill,level:5,potential:true}]};
     assert.throws(()=>send('boss-probe',spec),/未支援效果/);
+  }
+});
+
+test('fixed rosters enumerate each output slot, resume unfinished masks and guard R1',t=>{
+  const {run,send,folder}=sandbox(t);
+  const B=require('../src/planner.js').battle;
+  const {gear}=require('../tools/ai/refinement.cjs');
+  for(const count of [1,2,3]){
+    const id='sets-'+count,spec=model(id);
+    spec.team.push({name:'克萊',skills:[]});
+    spec.team=spec.team.slice(0,count).map(u=>({...u,...gear(B,B.characters.get(u.name),false,true,false)}));
+    run('boss-init --id '+id);
+    const turns=send('boss-probe',spec).firstSeedModel;
+    send('boss-log',{id,traces:[{...trace,turns}]});
+    send('boss-lock',spec);
+    const read='theory --season '+id+' --id F1';
+    const a=run(read+' --limit 3 --mask 0');
+    assert.equal(a.roles.length,count);
+    assert.equal(a.done,3);
+    assert.equal(a.size,8**count);
+    assert.equal(a.cell.reason,null);
+    const last=run(read+' --limit 512 --mask '+(a.size-1));
+    assert.equal(last.done,a.size);
+    assert(last.cell.overBudget&&last.cell.total>a.cell.total);
+    assert.equal(run('failures --season '+id,'history').count,1);
+    assert.equal(run('success --season '+id,'history').newWins,0);
+    if(count!==2)continue;
+    run('season-activate --id '+id);
+    // A theory-only update must refresh both page snapshots even without a new F.
+    const batch=run('hunt --budget 32 --workers 2 --weapon24 1 --ring24 2 --gloves24 1');
+    assert.equal(batch.workers,2);
+    assert.deepEqual(batch.loadout.used,[1,2,1]);
+    assert(run('verify --id '+batch.best,'history').ok);
+    run('theory-run --season '+id+' --limit 1');
+    assert(run('check','history')['Tide-Failures.html']>0);
+    const groups=run('preview-status --season '+id).groups;
+    assert.equal(groups.length,2);
+    assert.throws(()=>run('preview-prepare --season '+id));
+    const prep='preview-prepare --season '+id+' --group '+groups[1].group;
+    const r=run(prep);
+    assert.throws(()=>run('solve --seeds F1 --budget 8'));
+    run('invalidate --id '+r.id,'history');
+    assert.throws(()=>run('preview-confirm --season '+id+' --id '+r.id+' --revision '+r.revision));
+    run('restore --id '+r.id,'history');
+    const next=run(prep);
+    assert.notEqual(next.revision,r.revision);
+    const ack=run('preview-confirm --season '+id+' --id '+next.id+' --revision '+next.revision);
+    assert.equal(ack.intent.objective,'kill');
+    const resumed=run('loop --season '+id+' --target 13 --gear locked --group '+next.group+' --workers 2 --budget 32 --batches 1');
+    assert.equal(resumed.batches,1);
+    assert.deepEqual(resumed.loadout.used,[1,2,1]);
+    assert.equal(run('success','history').current,null);
+    assert(run('verify --id R1','history').ok);
+    assert.equal(run('number --id '+next.id,'history').id,'R1');
+    assert(run('check','history')['Tide-History.html']>0);
+    assert(fs.readFileSync(path.join(folder,'Tide-History.html'),'utf8').includes('已轉 R1'));
   }
 });

@@ -11,7 +11,7 @@ const records=()=>readDeck().records;
 const benchmark=()=>read(({m})=>m.benchmark.total);
 function expand(c,m){
   if(c.rule==='fixed'){
-    const e=require('./fixed.cjs').adapter(m);
+    const e=require('./inventory.cjs').fixed(m);
     const p=e.validateNew(e.decode(c.data));
     const {id,target,total,needed,kill,rule,meta}=c;
     p.name=('T'+(kill||target)+' · '+(meta.title||'固定劇本')).slice(0,40);
@@ -81,14 +81,37 @@ function capture({db,m}){
     const plans=db.prepare('SELECT * FROM plan').all();
     const trials=db.prepare('SELECT record FROM trials_t13').all();
     const board=require('./records.cjs').standings({db,m});
+    const theory=[],sources=new Map();
+    const thresholds=new Map(board.byTurn.filter(r=>r.group).map(r=>[r.group,
+      require('./competition.cjs').threshold(db,{...r,pool:r.group},m.event.boss.hp)]));
+    if(require('./competition.cjs').exists(db,'ranked')){
+      const jobs=new Map();
+      for(const item of db.prepare('SELECT uid,series,reason,parts,size,cursor done FROM theory_source LEFT JOIN theory_job USING(series) ORDER BY uid').iterate()){
+        const {uid,series,reason,size,done}=item;
+        if(series&&!jobs.has(series)){
+          jobs.set(series,theory.length);
+          const cells=db.prepare('SELECT kill,total,reason FROM theory_cell WHERE series=? ORDER BY mask').all(series);
+          theory.push([JSON.parse(item.parts),cells.map(c=>[c.kill,c.total,c.reason])]);
+        }
+        sources.set(uid,{index:jobs.get(series),reason,done,size});
+      }
+      const pools=new Map(db.prepare('SELECT uid,pool,preview FROM ranked').all().map(r=>[r.uid,r]));
+      for(const row of rows){
+        const r=pools.get(row.id);
+        row.pool=r?.pool;
+        row.threshold=thresholds.get(r?.pool);
+        row.preview=!!r?.preview;
+        row.theory=sources.get(row.id);
+      }
+    }
     const old=deck(db);
     const flags=db.prepare('SELECT uid,reason FROM replay_flag').all();
     db.exec('COMMIT');
-    return {rows,plans,trials,board,old,flags};
+    return {rows,plans,trials,board,old,flags,theory};
   }catch(e){db.exec('ROLLBACK');throw e}
 }
 function snapshot({db,m},{stream=false}={}){
-  const {rows,plans,trials,board,old,flags:rawFlags}=capture({db,m});
+  const {rows,plans,trials,board,old,theory,flags:rawFlags}=capture({db,m});
   const highlights=[],inputs=new Map();
   const numbers=new Map(rows.map(r=>[r.id,r.recordNum?'R'+r.recordNum:'F'+r.serial]));
   const aliases=new Map(rows.map(r=>['F'+r.serial,r.id]));
@@ -116,11 +139,17 @@ function snapshot({db,m},{stream=false}={}){
     const c=forReader(db,resolve(r.id),ref=>numbers.get(ref),resolve), entry={...expand(c,m),id:c.id};
     if(c.rule==='carry71'&&c.tier==='both'&&require('./gear.cjs').isAll(c.data))entry.gear='all24';
     entry.invalid=!!r.invalid;
+    entry.theory=r.theory;
+    entry.group=r.pool;
+    if(r.preview){
+      entry.preview=true;
+      entry.note=(r.recordNum?'預演 F'+r.serial+' 已轉 R1 · ':r.kill?'預演・已擊殺 · ':'預演・未擊殺 · ')+entry.note;
+    }
     if(r.invalid)entry.reason=r.reason;
     return entry;
   }
   for(const r of rows)if(r.recordNum){
-    highlights.push({...expandRow(r),won:!!r.won,previous:r.previous,over:r.total-m.event.boss.hp});
+    highlights.push({...expandRow(r),won:!!r.won&&!!r.kill,previous:r.previous,over:r.total-m.event.boss.hp});
   }
   // The offline failure log grows continuously. Expand it one row at a time
   // using only the in-memory snapshot, with no read transaction left open.
@@ -129,8 +158,8 @@ function snapshot({db,m},{stream=false}={}){
       const entry=expandRow(r);
       const turn=r.kill||r.target;
       entry.longer=!!board.current&&turn>board.current.turn;
-      const best=board.byTurn.find(b=>b.turn===turn);
-      entry.needed=best?best.total+1:m.event.boss.hp;
+      const best=board.byTurn.find(b=>b.turn===turn&&b.group===r.pool);
+      entry.needed=best?r.threshold:m.event.boss.hp;
       yield entry;
     }
   }
@@ -143,7 +172,7 @@ function snapshot({db,m},{stream=false}={}){
     const B=require('../raid-search.cjs').T.battle;
     reference=require('../../history/sheet.js').gear(B,B.snapshot(comparison.p,comparison.p.rounds[0]));
   }
-  return {m,...old,board,failures:stream?failures():[...failures()],highlights,reference};
+  return {m,...old,theory,board,failures:stream?failures():[...failures()],highlights,reference};
 }
 // Fixed F numbers are used by legacy search programs and the original regression fixtures.
 let fixed;

@@ -9,15 +9,16 @@ function windowFor(failures){
   const counts={all:0},blocks=[];
   let older=[];
   function best(map,key,c){
-    if(!map.has(key)||map.get(key).total<c.total)map.set(key,c);
+    if(!map.has(key)||require('./records.cjs').better(c.kill,c.total,map.get(key).kill,map.get(key).total))map.set(key,c);
   }
   function consider(c){
     if(c.invalid||c.longer)return;
     const {target,p,rule}=c,u=p.units;
-    if(rule==='fixed'){best(picks,target+'/fixed',c);return}
+    const group=c.group?'/'+c.group:'';
+    if(rule==='fixed'){best(picks,target+'/fixed'+group,c);return}
     const {battle}=require('../raid-search.cjs').T;
     if(c.primary!==undefined||rule==='carry71')
-      best(picks,target+'/'+(c.gear??(c.primary!==undefined?'primary':battle.carryTier(p))),c);
+      best(picks,target+'/'+(c.gear??(c.primary!==undefined?'primary':battle.carryTier(p)))+group,c);
     if(rule==='carry71'&&p.allCrit&&['芮彼泰雅','海倫娜','黛安娜'].every((name,i)=>u[i].name===name)){
       if(target===13&&u.length===8&&['黎維塔','克蕾西亞','ET001'].every((name,i)=>u[i+3].name===name)
         &&u.slice(6).every(a=>a.attribute==='風'))

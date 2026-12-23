@@ -42,7 +42,7 @@ function evaluate(T,spec,team){
   if(!carries.length)carries.push(team[0]);
   const pressure=spec.rounds.reduce((n,r)=>n+(r.incomingType==='魔'?1:-1)*r.incoming,0);
   const model={...spec,team:team.map(u=>({name:u.name,skills:u.skills,
-    ...require('./refinement.cjs').gear(T.battle,T.battle.characters.get(u.name),u===carries[0],carries.includes(u),pressure>0)}))};
+    ...require('./refinement.cjs').gear(T.battle,T.battle.characters.get(u.name),false,carries.includes(u),pressure>0)}))};
   const p=neutral(model,model.id)[0];
   // Arrange around the safest available centre. Damage dealers act after setup.
   for(const r of p.rounds){

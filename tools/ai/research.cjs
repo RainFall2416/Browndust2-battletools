@@ -90,8 +90,9 @@ function compile(db,id,file,seal){
   try{require('../../src/runtime.cjs').use(cat.load(event))}finally{cat.db.close()}
   const seeds=neutral(spec,id);
   event.template=seeds[0];
-  const m={id,catalog:version,target,engine:'fixed-v1',rule:'fixed',event,
+  const m={id,workflow:2,catalog:version,target,engine:'fixed-v1',rule:'fixed',event,
     benchmark:benchmark===undefined?{ref:'kill',total:boss.hp-1}:{ref:'manual',total:benchmark}};
+  m.templateGrades=[23,...require('./inventory.cjs').slots(require('../../src/planner.js').battle,event.template)];
   const e=adapter(m),known=new Set(),expected=evidence(db,'traces'),missing=[],diff=[],rows=[],predicted=[];
   const raw=e.T,finish=require('../../history/finish.js');
   e.T={...raw,simulate:p=>finish(raw.simulate(p),p)};

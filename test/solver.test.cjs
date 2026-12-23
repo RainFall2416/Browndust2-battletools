@@ -76,9 +76,10 @@ test('strict T13 rounds do not repeat the old archive, an earlier batch or inact
     assert.throws(()=>run('challenge --target 13 --rounds 2 --budget 100 --seeds F950'));
     const command='challenge --target 13 --rounds 3 --budget 300 --seeds F680,F1002 --random 483';
     const previous=run('failures','history').count;
+    const wins=run('success','history').newWins;
     const batch=run(command),next=run(command);
     assert.equal(run('failures','history').count,previous+6);
-    assert.equal(run('success','history').newWins,0);
+    assert.equal(run('success','history').newWins,wins);
     const q=db.prepare('SELECT record FROM trials_t13 WHERE batch=? ORDER BY round');
     const history=new Set(db.prepare('SELECT data FROM plan WHERE num>0').all().map(r=>signature(decode(JSON.parse(r.data)))));
     for(const b of [batch,next]){
@@ -121,7 +122,7 @@ test('combine two strategies, keep unique replays and refresh both HTML pages',(
   assert.equal(data.length,initial+1+result.verified);
   assert.match(failures,/<select id="sort"[^>]*><option value="latest" selected>/);
   new (require('node:vm').Script)(failures.match(/<script>([\s\S]+?)<\/script>/)[1]);
-  const short='F'+(initial+1);
+  const short='F'+(initial+1+run('success','history').newWins);
   assert.equal(data[initial].id,short);
   assert.equal(run('number --id '+id,'history').id,short);
   assert.match(data[initial].title,/站位/);
@@ -157,7 +158,7 @@ test('new catalogue adds characters and items, new season replays independently 
   assert.equal(JSON.parse(fs.readFileSync(path.join(inputs,'season.json'))).refinement,'ring24');
   for(const line of fs.readFileSync(path.join(inputs,'plans.jsonl'),'utf8').trim().split('\n')){
     const {data}=JSON.parse(line);
-    assert([6,7].includes(data.primary));
+    assert.deepEqual(data.primary,[]);
     assert.equal(data.profile,undefined);
   }
   assert(fs.existsSync(path.join(tmp,'state/drafts/water-002/boss.sqlite')));
@@ -165,7 +166,7 @@ test('new catalogue adds characters and items, new season replays independently 
   assert.equal(run('status').season,'water-001');
   assert.equal(run('boss --season water-002').hp,71070033000);
   assert.equal(run('verify --season water-002','history').plans,2);
-  assert.equal(run('best --season water-002').tier,'primary');
+  assert.equal(run('best --season water-002').tier,'custom');
   assert.equal(run('best --season water-002 --tier both').top.length,0);
   assert.equal(run('progress --season water-002').attempted,0);
   assert.throws(()=>run('gear --id extra-gear'));
@@ -192,7 +193,14 @@ test('new catalogue adds characters and items, new season replays independently 
   assert.deepEqual(run('status'),original);
   fs.writeFileSync(boss,JSON.stringify({name:'驗證擊殺',hp:68000000000}));
   invoke(['season-new','--id','winning','--boss',boss,'--benchmark','96000000000','--seeds','F680']);
+  function confirm(id){
+    const r=run('preview-prepare --season '+id);
+    assert.equal(r.id,'F1');
+    assert.equal(run('success','history').newWins,0);
+    assert.equal(run('preview-confirm --season '+id+' --id F1 --revision '+r.revision).to,'R1');
+  }
   run('season-activate --id winning');
+  confirm('winning');
   assert.equal(run('failures','history').count,0);
   assert.equal(run('success','history').newWins,1);
   assert.equal(run('verify','history').plans,1);
@@ -201,7 +209,7 @@ test('new catalogue adds characters and items, new season replays independently 
   assert.equal(run('verify --id R1','history').plans,1);
   assert.equal(run('number --id F1','history').id,'R1');
   assert.equal(run('success','history').current.id,'R1');
-  assert.equal(run('invalidate --id R1 --reason test','history').current.turn,15);
+  assert.equal(run('invalidate --id R1 --reason test','history').current,null);
   assert.equal(run('success','history').newWins,0);
   assert.equal(run('failures','history').count,0);
   assert.equal(run('restore --id R1','history').current.turn,13);
@@ -209,9 +217,10 @@ test('new catalogue adds characters and items, new season replays independently 
   fs.writeFileSync(boss,JSON.stringify({name:'提前擊殺',hp:20000000000}));
   invoke(['season-new','--id','short','--boss',boss,'--benchmark','96000000000','--seeds','F680']);
   run('season-activate --id short');
+  confirm('short');
   const current=run('success','history').current;
   assert.equal(current.turn,7);
-  assert.equal(current.over,3829219561);
+  assert.equal(current.over,run('preview-status --season short').groups[0].total-20000000000);
   assert.equal(run('verify --id R1','history').plans,1);
   assert.throws(()=>run('turn --id R1 --turn 9'));
   const hit=run('hunt --random 1336229517 --budget 4000');
