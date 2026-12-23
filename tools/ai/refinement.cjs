@@ -25,6 +25,16 @@ function checkLevels(B,units){
   if(units.some(u=>u.equipment.length))check(main!==undefined,'缺少主輸出的 24 分毒蛇之手');
   return main;
 }
+// Both the input fingerprint and same-turn trophy lock already include these
+// two slot arrays. No new flag or rewrite of older inputs is necessary.
+function mainProfile(i){return {weapon:[i],gloves:[i]}}
+function isMain(d){
+  if(d.primary===undefined||!d.profile)return false;
+  const {weapon,gloves}=d.profile;
+  check([weapon,gloves].every(a=>Array.isArray(a)&&a.length===1&&a[0]===d.primary),
+    '主輸出武器與手部必須同時為 24 分');
+  return true;
+}
 function water(raw,policy){
   const old=previous.water(raw);
   if(policy==='single24')return old;
@@ -32,6 +42,7 @@ function water(raw,policy){
     decode(d){
       if(d.primary===undefined&&policy!=='ring24')return raw.decode(d);
       check(d.primary===6||d.primary===7,'水王主輸出須為第 7 或 8 格');
+      if(isMain(d))return old.decode(d);
       const p=raw.decode({...d,ref:23,profile:{}});
       const ring=p.units[13-d.primary].equipment.find(e=>raw.T.battle.items.get(e.id).name==='毒蛇之手');
       check(ring,'次輸出缺少毒蛇之手');
@@ -40,7 +51,12 @@ function water(raw,policy){
     },
     validateNew(p){
       const B=raw.T.battle;
-      if(policy!=='ring24'&&old.encode(p).primary===undefined)return raw.validateNew(p);
+      const d=old.encode(p);
+      if(policy!=='ring24'&&d.primary===undefined)return raw.validateNew(p);
+      if(isMain(d)){
+        previous.checkLevels(B,p.units);
+        return old.validateNew(p);
+      }
       check([6,7].includes(checkLevels(B,p.units)),'水王主輸出須為第 7 或 8 格');
       // Run the original raid checks on a copy, never upgrade the candidate.
       raw.validateNew(raw.equip(structuredClone(p),23,{}));
@@ -48,12 +64,13 @@ function water(raw,policy){
     }
   };
 }
-function allocate(e,data){
+function allocate(e,data,tier='primary'){
   const {complete}=require('./replay.cjs');
   return [6,7].map(primary=>{
-    const p=e.validateNew(e.decode({...data,primary})),v=e.T.simulate(p);
+    const profile=tier==='main24'?mainProfile(primary):undefined;
+    const p=e.validateNew(e.decode({...data,ref:23,primary,profile})),v=e.T.simulate(p);
     return {p,v,total:v.total-v.turns.at(-1).secondTick};
   }).filter(({p,v})=>v.native16&&complete(v,p.rounds.length))
     .sort((a,b)=>(a.v.kill||99)-(b.v.kill||99)||b.total-a.total)[0];
 }
-module.exports={gear,checkLevels,water,allocate};
+module.exports={gear,checkLevels,water,allocate,isMain};

@@ -86,7 +86,7 @@ function* buildFailures({m,failures,board}) {
       '<p>固定劇本 · T'+m.target+' 我方回合結束前擊殺'+(m.benchmark.ref==='kill'?'':'並超過 '+m.benchmark.total+' 傷害')+'。末輪不計敵方回合末傷害。</p>':s)
     .replace(/<p>純輔助的魔獸裝.*?<\/p>/,s=>m.engine==='fixed-v1'?'<p>全程採用建檔時核對的裝備等級。</p>':
       m.refinement==='single24'?'<p>主輸出武器、毒蛇之手及手部 24 分，其餘一般裝備 23 分，純輔助魔獸裝另計。</p>':
-      '<p>預設全隊僅一件毒蛇之手 24 分，其餘一般裝備 23 分，純輔助的魔獸裝維持固定分數。既有排軸依原配裝重播。</p>')
+      '<p>預設僅主輸出的毒蛇之手 24 分。主輸出三件 24 另含武器與手部。其餘一般裝備 23 分，純輔助的魔獸裝維持固定分數。既有排軸依原配裝重播。</p>')
     .replace(/<p>技能以 \+5 模擬.*?<\/p>/,s=>m.engine==='fixed-v1'?'':s)
     .replace('__BOSS__',()=>label(m))
     .replace('__BASELINE__',()=>best?'目前最快 T'+best.turn+'，溢傷 '+best.over.toLocaleString('zh-TW')+'。':'本期尚未擊殺。')

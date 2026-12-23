@@ -26,14 +26,14 @@
   const scope=JSON.parse($('scope').textContent);
   const {counts,limit}=scope, initial=cases.length;
   const index=new Map(cases.map((c,i)=>[c.id,i]));
-  const tierOf=c=>fixed?'fixed':c.primary!==undefined?'primary':c.rule==='carry71'?T.battle.carryTier(c.p):c.p.units[0].ref===24?'past24':'past23';
-  const tier=cases.map(tierOf),labels={...T.battle.tierNames,fixed:'固定劇本',primary:'單主力 24'};
+  const tierOf=c=>fixed?'fixed':c.primary!==undefined?(c.gear??'primary'):c.rule==='carry71'?T.battle.carryTier(c.p):c.p.units[0].ref===24?'past24':'past23';
+  const tier=cases.map(tierOf),labels={...T.battle.tierNames,fixed:'固定劇本',primary:'單毒蛇 24',main24:'主輸出三件 24'};
   const caption=i=>tier[i].startsWith('past')?'先前 · '+cases[i].p.name.split(' · ')[1]:labels[tier[i]];
   const targets=Object.keys(counts).filter(k=>k!=='all').map(Number);
   const best=(target,ref)=>index.get(scope.picks[target+'/'+ref])??-1;
   $('picks').innerHTML = targets
     .flatMap((target) =>
-      (fixed?['fixed']:['primary','standard','weapon','gloves','both','crossWG','crossGW','partial']).map((ref) => {
+      (fixed?['fixed']:['primary','main24','standard','weapon','gloves','both','crossWG','crossGW','partial']).map((ref) => {
         const i = best(target, ref);
         if (i < 0) return '';
         const c = cases[i];

@@ -17,7 +17,7 @@ function windowFor(failures){
     if(rule==='fixed'){best(picks,target+'/fixed',c);return}
     const {battle}=require('../raid-search.cjs').T;
     if(c.primary!==undefined||rule==='carry71')
-      best(picks,target+'/'+(c.primary!==undefined?'primary':battle.carryTier(p)),c);
+      best(picks,target+'/'+(c.gear??(c.primary!==undefined?'primary':battle.carryTier(p))),c);
     if(rule==='carry71'&&p.allCrit&&['芮彼泰雅','海倫娜','黛安娜'].every((name,i)=>u[i].name===name)){
       if(target===13&&u.length===8&&['黎維塔','克蕾西亞','ET001'].every((name,i)=>u[i+3].name===name)
         &&u.slice(6).every(a=>a.attribute==='風'))

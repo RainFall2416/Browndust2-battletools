@@ -121,7 +121,7 @@ function mix(ctx,{seeds,take}){
       }
       const id='M'+key.slice(0,20),needed=goal(m,target);
       const gain=scored.total-Math.max(a.total,b.total);
-      insert(db,{id,data,target,needed,rule:m.rule,tier:e.fixed?'fixed':data.primary!==undefined?'primary':e.T.battle.carryTier(p),...scored,
+      insert(db,{id,data,target,needed,rule:m.rule,tier:e.fixed?'fixed':data.primary!==undefined?a.tier:e.T.battle.carryTier(p),...scored,
         parents:seeds,take:spec,improved:gain>0,note:seeds.join(' + ')+'　採用 B 的 '+spec});
       const record=award(db,id);
       results.push({id,take:spec,total:scored.total,gain,gap:needed-scored.total,kill:scored.kill,record,won:!!record});

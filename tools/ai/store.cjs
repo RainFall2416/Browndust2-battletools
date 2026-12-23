@@ -18,9 +18,12 @@ const extractedRules=new Map([
   // single24
   ['f15fc92839dcdd7eb7b8fa4970d67d1d3246ee30a4a89481302d34067711315c',
    'a76c020c510003c4a7fd6ce7a4a65ba215bddbb406768809a289174ebb5db575'],
-  // ring24
+  // ring24 before and after rule extraction. The dual codec only changes
+  // inputs that explicitly include a primary with both raised slot arrays.
   ['f321a14c7fd02bbcaad70cd48f3474a5f87eda7d2c11f6fbcc14bbc6b6c75edb',
-   'ef5c15ea8b203d365a9b546d033c521dffd8ebb190e4aff95c6ca136588f4bac'],
+   '70390d4535941d6cee5255fe7532208fa9de3e07cda0de3b76fe64b560c86d51'],
+  ['ef5c15ea8b203d365a9b546d033c521dffd8ebb190e4aff95c6ca136588f4bac',
+   '70390d4535941d6cee5255fe7532208fa9de3e07cda0de3b76fe64b560c86d51'],
 ]);
 function matchesLock(actual,pinned){
   if(extractedRules.has(pinned.engine)&&extractedRules.get(pinned.engine)===actual.engine)
@@ -179,7 +182,7 @@ function seed(db,id){
 function best(db,m,{target,tier,et,crit,limit=3}){
   const fixed=m.engine==='fixed-v1';
   check([13,15].includes(target)&&(fixed?et===0&&target===m.target:[1,2].includes(et))&&[0,1].includes(crit)&&Number.isInteger(limit)&&limit>0&&limit<=16,'請確認 target/et/crit/limit');
-  check(fixed?tier==='fixed':['standard','weapon','gloves','both','crossWG','crossGW','partial','primary'].includes(tier),'配裝類型不明');
+  check(fixed?tier==='fixed':['standard','weapon','gloves','both','crossWG','crossGW','partial','primary','main24'].includes(tier),'配裝類型不明');
   const q=db.prepare('SELECT id,total,needed-total gap,kill,route FROM plan WHERE rule=? AND target=? AND tier=? AND et=? AND crit=? AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY CASE WHEN kill>0 THEN kill ELSE 99 END,total DESC,num,id');
   const seen=new Set(), result=[];
   for(const {route,...r} of q.iterate(m.rule,target,tier,et,crit)){

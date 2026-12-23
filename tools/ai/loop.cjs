@@ -41,7 +41,7 @@ function options(target,batch,available){
   }
   return ['--turn',turn];
 }
-async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=target===15?16:8,batches,intervene:interval=6}){
+async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=target===15?16:8,batches,intervene:interval=6,gear},publishHistory){
   const {db,m}=ctx;
   if(cmd==='loop-status')return status(ctx);
   check(!ctx.frozen&&ctx.dir===active&&m.engine==='water-v1','只支援現行水王');
@@ -57,15 +57,17 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
   db.exec('CREATE TABLE IF NOT EXISTS search_loop(target INTEGER PRIMARY KEY,pid INTEGER,stop INTEGER,updated INTEGER,info TEXT)');
   const info={interval,workers,budget,batches:0,proposals:0,computed:0,verified:0,busyRetries:0,started:Date.now(),state:'starting'};
   const current=()=>standings(ctx).current;
+  info.gear=require('./gear.cjs').resolve(ctx,target,current(),gear).mode;
   const baseline=target===15?Math.max(m.benchmark.total,current()?.total??0):m.event.boss.hp-1;
   info.baseline=baseline;
   transaction(db,()=>{
     const previous=list(db).find(r=>r.target===target);
     check(!previous?.running,'該目標已有持續搜尋');
-    info.rounds=previous?.rounds??0;
-    info.offsets=previous?.offsets??{};
-    info.cycle=previous?.cycle??previous?.batches??0;
-    info.available=previous?.available??0;
+    const resume=previous?.gear===info.gear?previous:null;
+    info.rounds=resume?.rounds??0;
+    info.offsets=resume?.offsets??{};
+    info.cycle=resume?.cycle??resume?.batches??0;
+    info.available=resume?.available??0;
     db.prepare('INSERT OR REPLACE INTO search_loop VALUES(?,?,0,unixepoch(),?)').run(target,process.pid,json(info));
   });
   const save=db.prepare('UPDATE search_loop SET updated=unixepoch(),info=? WHERE target=? AND pid=?');
@@ -93,12 +95,27 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
         await delay(30000);
         continue;
       }
+      if(!info.loadout){
+        const pool=require('./hunt.cjs').selection(ctx,2,[],0,target,current(),false,info.gear);
+        const {engine,seed}=require('./store.cjs');
+        const c=seed(db,pool.leader.id);
+        info.loadout=require('./gear.cjs').inspect(engine(ctx),c,info.gear);
+        info.leader=require('./archive.cjs').number(db,c);
+        info.tier=pool.tier;
+        if(pool.prepared){
+          info.prepared=pool.prepared;
+          info.state='publishing';
+          save.run(json(info),target,process.pid);
+          publishHistory();
+        }
+        continue; // A converted seed may already have won, or a stop was requested.
+      }
       const extra=next??options(target,info.cycle,info.available);
       info.state='searching';
       info.turn=extra[1];
       info.batchStarted=Date.now();
       save.run(json(info),target,process.pid);
-      const args=['hunt','--season',m.id,'--target',target,'--budget',budget,'--workers',workers,...extra];
+      const args=['hunt','--season',m.id,'--target',target,'--gear',info.gear,'--budget',budget,'--workers',workers,...extra];
       const r=spawnSync(process.execPath,[require.resolve('../tide.cjs'),...args.map(String)],{encoding:'utf8',windowsHide:true});
       if(r.error)throw r.error;
       if(r.status!==0){
@@ -118,6 +135,9 @@ async function control(ctx,cmd,{target,budget=target===15?300000:400000,workers=
       }
       retries=0;
       const z=JSON.parse(r.stdout);
+      check(z.gear===info.gear&&z.tier===info.tier&&z.loadout,'子程序配裝不符，已停止');
+      info.loadout=z.loadout;
+      info.leader=z.leader;
       if(z.available)info.available=z.available;
       next=undefined;
       info.cycle++;

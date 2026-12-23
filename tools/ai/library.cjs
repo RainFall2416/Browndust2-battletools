@@ -27,10 +27,11 @@ function expand(c,m){
   const title=meta.title||'本機搜尋 · '+id;
   const note=meta.note||('通過完整重播'+(from?'，起點 '+from:'')+'。');
   const tier=rule==='carry71'?T.battle.carryTier(p):T.battle.raidTier(p);
-  const label=c.data.primary!==undefined?'單主力 24':rule==='carry71'||['weapon','gloves','both'].includes(tier)?T.battle.tierNames[tier]:p.units[0].ref+' 分';
+  const main24=c.data.primary!==undefined&&(m.refinement==='single24'||require('./refinement.cjs').isMain(c.data));
+  const label=main24?'主輸出三件 24':c.data.primary!==undefined?'單毒蛇 24':rule==='carry71'||['weapon','gloves','both'].includes(tier)?T.battle.tierNames[tier]:p.units[0].ref+' 分';
   p.name=('T'+(kill||target)+' · '+label+' · '+title).slice(0,40);
   return {p,title,note,target,total,needed,kill,damage,...(c.data.primary!==undefined?{primary:c.data.primary}:{}),...(rule==='legacy'?{}:{rule}),
-    ...(c.data.profile?{profile:c.data.profile}:{}),...(!c.num?{id}:{})};
+    ...(main24?{gear:'main24'}:{}),...(c.data.profile?{profile:c.data.profile}:{}),...(!c.num?{id}:{})};
 }
 // UI labels describe the actual difference, including changes inherited from another plan.
 function forReader(db,c,lookup,resolve=ref=>get(db,ref)){

@@ -6,8 +6,8 @@ const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
 const commands={
   'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
   'boss-team':'id file size budget random allow from',
-  loop:'target budget workers batches intervene', 'loop-status':'since brief target', 'loop-stop':'target',
-  hunt:'target budget workers seeds turn et random groups offset phase brief',compare:'seeds',mix:'seeds take budget workers random',
+  loop:'target budget workers batches intervene gear', 'loop-status':'since brief target', 'loop-stop':'target',
+  hunt:'target budget workers seeds turn et random groups offset phase brief gear',compare:'seeds',mix:'seeds take budget workers random',
   cause:'id target et turn slot kind limit since brief',
   constraint:'id target et turn start protect since',
   reverse:'id focus target et turn damage round sp links start protect budget since',
@@ -44,6 +44,10 @@ function rebuild(file,command='build'){
   const {execFileSync}=require('node:child_process');
   return execFileSync(process.execPath,[require.resolve('./'+file+'.cjs'),command],{windowsHide:true,stdio:'pipe',encoding:'utf8'});
 }
+function publishHistory(){
+  const {deferred}=JSON.parse(rebuild('history','publish'));
+  if(deferred)console.warn('搜尋已入庫，歷史頁延後發布 '+deferred.file+' '+deferred.code);
+}
 async function main(argv){
   const {cmd,o}=parse(argv);
   if(cmd.startsWith('boss-'))return require('./ai/research.cjs').run(cmd,o);
@@ -60,7 +64,7 @@ async function main(argv){
     return {active:changed.active,archived:changed.archived};
   }
   const write=['solve','challenge','mix','hunt','reverse','explore'].includes(cmd);
-  const ctx=open(o.season,write||cmd==='season-new'||cmd==='compare'||cmd==='cause'||cmd==='constraint');
+  const ctx=open(o.season,write||cmd==='loop'||cmd==='season-new'||cmd==='compare'||cmd==='cause'||cmd==='constraint');
   const {db,m,scope}=ctx;
   const season=m.id;
   const fixed=m.engine==='fixed-v1';
@@ -77,7 +81,7 @@ async function main(argv){
       }
       return delta(o.brief?require('./ai/brief.cjs').status(r):r,o.since);
     }
-    if(cmd==='loop'||cmd==='loop-stop')return await require('./ai/loop.cjs').control(ctx,cmd,o);
+    if(cmd==='loop'||cmd==='loop-stop')return await require('./ai/loop.cjs').control(ctx,cmd,o,publishHistory);
     if(cmd==='hunt'){
       const r=await require('./ai/hunt.cjs').hunt(ctx,o);
       return o.brief?require('./ai/brief.cjs').hunt(r):r;
@@ -156,10 +160,7 @@ async function main(argv){
     const pending=refresh&&require('./ai/publish.cjs').pending(db);
     const update=refresh&&(count()!==before||pending?.due<=Date.now()/1000);
     db.close();
-    if(update){
-      const {deferred}=JSON.parse(rebuild('history','publish'));
-      if(deferred)console.warn('搜尋已入庫，歷史頁延後發布 '+deferred.file+' '+deferred.code);
-    }
+    if(update)publishHistory();
   }
 }
 main(process.argv.slice(2)).then(value=>console.log(JSON.stringify(value))).catch(err=>{

@@ -14,7 +14,8 @@ function intervene(info,run,stop){
     summary.stage=cmd;
     return run(cmd,...args);
   }
-  const cause=step('cause','--limit',6,...(n%2?['--id',info.last.best]:[]));
+  const anchor=n%2?info.last.best:info.leader;
+  const cause=step('cause','--limit',6,...(anchor?['--id',anchor]:[]));
   const list=cause.top;
   const {up,risk,trade}=cause.signals??require('./strategy.cjs').signals(list);
   const impact=up??(n%2===0?trade:null)??list[n%Math.max(1,list.length)];

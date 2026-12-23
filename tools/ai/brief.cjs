@@ -2,7 +2,7 @@
 // The brief view is a projection. It never feeds the solver or changes scoring.
 function hunt(r){
   const {best,computed,screened,verified,duplicates,hits,blocked,won,record,tier,gap}=r;
-  return {tier,best,batchGap:gap,gap:r.trend.gap,stale:r.trend.stale,improved:r.trend.improved,
+  return {tier,gear:r.gear,loadout:r.loadout,best,batchGap:gap,gap:r.trend.gap,stale:r.trend.stale,improved:r.trend.improved,
     computed,screened,verified,duplicates,hits,blocked,perSec:r.efficiency.perSec,waitMs:r.db.waitMs,won,record};
 }
 function decision(l){
@@ -17,7 +17,7 @@ function status(s){
   const {season,current,expired,pending,pageRetry}=s;
   return {season,current,expired,pending,pageRetry,loops:s.loops.map(l=>{
     const {target,running,state,batches,computed,busyRetries,error,tactic:t}=l;
-    return {target,running,state,batches,computed,busyRetries,error,stale:l.trend?.stale,
+    return {target,running,state,workers:l.workers,gear:l.gear,loadout:l.loadout,batches,computed,busyRetries,error,stale:l.trend?.stale,
       gap:l.trend?.gap,best:l.last?.best,perSec:l.last?.perSec,next:decision(l),
       tactic:t&&{cycle:t.cycle,stage:t.stage,focus:t.focus,why:t.reason,risk:t.risk,blocked:t.blocked,
         seed:t.seed,reverse:t.reverse,team:t.team}};

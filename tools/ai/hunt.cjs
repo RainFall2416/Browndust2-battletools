@@ -7,15 +7,16 @@ const {solve}=require('./solve.cjs');
 const strategy=require('./strategy.cjs');
 const version=hash(['./strategy.cjs','./adaptive.cjs','./state.cjs','./hunt.cjs'].map(f=>read(require.resolve(f)))).slice(0,12);
 
-function selection(ctx,et,requested,groups,target,record,readonly=false){
+function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
   const {db,m}=ctx;
   const input=requested.map(id=>seed(db,id));
-  const bound=record?.turn===target&&record.id!==m.benchmark.ref?get(db,record.id):null;
+  const resolved=require('./gear.cjs').resolve(ctx,target,record,gear,input[0]);
+  const {bound,mode}=resolved;
   const original=target===15?'weapon':'both';
-  let tier=bound?.tier??input[0]?.tier??'primary';
-  check(tier==='primary'||!m.refinement&&tier===original,'請選本期預設配裝或同條件原軸');
-  const prepared=!readonly&&!input.length&&!bound?require('./baseline.cjs').prepare(ctx,{target,et}):0;
-  if(readonly&&!m.refinement&&!bound&&!db.prepare("SELECT 1 FROM plan WHERE tier='primary' AND target=? AND et=? AND crit=1 AND exact NOT IN (SELECT exact FROM excluded_input)").get(target,et))tier=original;
+  let tier=resolved.tier;
+  check(bound||tier==='primary'||tier==='main24'||!m.refinement&&tier===original,'請選本期預設配裝或同條件原軸');
+  const prepared=!readonly&&!input.length&&!bound?require('./baseline.cjs').prepare(ctx,{target,et,tier}):0;
+  if(readonly&&!m.refinement&&!bound&&!input.length&&!gear&&!db.prepare("SELECT 1 FROM plan WHERE tier='primary' AND target=? AND et=? AND crit=1 AND exact NOT IN (SELECT exact FROM excluded_input)").get(target,et))tier=original;
   const fits=c=>c.rule===m.rule&&c.tier===tier&&c.target===target&&c.data.allCrit!==false&&
     c.data.units.length===7+et;
   check(input.every(fits),'請選當期 T'+target+' 同 ET、本期預設配裝、全致命的軸');
@@ -42,13 +43,13 @@ function selection(ctx,et,requested,groups,target,record,readonly=false){
     candidates=candidates.filter(c=>key(c.id)===lock);
     check(candidates.length,'查無相同裝備分數的 T15 起點');
   }
-  return {candidates,leader:candidates[0],input,tier,lock,prepared};
+  return {candidates,leader:candidates[0],input,tier,lock,prepared,gear:mode};
 }
-function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
+function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record,requestedGear){
   const {db}=ctx;
-  const {candidates,leader,input,tier,lock,prepared}=selection(ctx,et,requested,groups,target,record);
+  const {candidates,leader,input,tier,lock,prepared,gear}=selection(ctx,et,requested,groups,target,record,false,requestedGear);
   const trend=require('./trend.cjs').begin(db,{target,et,tier,grades:lock},leader);
-  if(groups)return {...grouped(ctx,candidates,groups,offset,focus,stream),trend,prepared,tier};
+  if(groups)return {...grouped(ctx,candidates,groups,offset,focus,stream),trend,prepared,tier,gear,global:leader.id};
   const selected=new Set([...input.map(c=>c.id),leader.id]);
   const sample=(list,n)=>{
     for(let i=0;i<Math.min(n,list.length);i++)selected.add(list[(stream+i)%list.length].id);
@@ -93,7 +94,7 @@ function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record){
     // Rotate the fourth slot through other neighborhoods even on a long plateau.
     for(let i=0;i<choices.length&&anchors.length<4;i++)add(choices[(i+stream)%choices.length]);
   }
-  return {choices,anchors,leader,merged:selected.size-states.size,trend,prepared,tier};
+  return {choices,anchors,leader,merged:selected.size-states.size,trend,prepared,tier,gear,global:leader.id};
 }
 // Keep different rosters in separate competitions. Sample only a few
 // replays per roster for SP and survival, keeping the damage leader unconditionally.
@@ -151,7 +152,7 @@ async function hunt(ctx,o){
   const focus=o.turn===undefined?undefined:o.turn>>1;
   check(o.groups===undefined?o.offset===undefined:!seeds.length&&o.groups>=1&&o.groups<=4,
     'groups 只可為 1～4，不可與 seeds 並用，offset 需配合 groups');
-  const {choices,anchors,leader,merged,teams,available,trend,prepared,tier}=pool(ctx,et,random,seeds,focus,o.groups,o.offset,target,record);
+  const {choices,anchors,leader,merged,teams,available,trend,prepared,tier,gear,global}=pool(ctx,et,random,seeds,focus,o.groups,o.offset,target,record,o.gear);
   const {db}=ctx;
   const label=id=>require('./archive.cjs').number(db,get(db,id));
   const hp=ctx.m.event.boss.hp;
@@ -165,6 +166,8 @@ async function hunt(ctx,o){
     pieces:fragments(a,choices,focus)}));
   const budgets=teams?split(teams.length,budget).flatMap((n,i)=>split(teams[i].seeds.length,n)):split(anchors.length,budget);
   check(budgets.every(n=>n>0),'請提高分組總預算');
+  const inspect=id=>require('./gear.cjs').inspect(engine(ctx),seed(db,id),gear);
+  for(const a of anchors)inspect(a.id);
   const stats={};
   const results=await solve(ctx,{stats,seeds:anchors.map(c=>c.id),mode:'auto',workers,budget,random,policies,budgets});
   const sum=k=>results.reduce((n,r)=>n+r[k],0);
@@ -184,7 +187,8 @@ async function hunt(ctx,o){
   const efficiency={elapsedMs,perSec:Math.round(computed*1000/elapsedMs),
     verifiedPerMillion:computed?Math.round(sum('verified')*1e6/computed):null,
     fronts,weights:o.phase?undefined:weights,counts};
-  return {random,tier,efficiency,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
+  return {random,tier,gear,loadout:inspect(best.best),leader:label(progress.improved?best.best:global),
+    efficiency,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
       anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed,duplicates:sum('duplicates'),merged,
     hits,blocked,probes:sum('probes'),switches:sum('switches'),grafts:sum('grafts'),
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),
