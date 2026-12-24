@@ -2,16 +2,16 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync}=require('node:child_process');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tide-tactics-'));
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'solver-tactics-'));
 const root=path.resolve(__dirname,'..');
 for(const name of ['data/catalog','seasons/current'])fs.cpSync(path.join(root,name),path.join(dir,name),{recursive:true});
-process.env.TIDE_DATA_ROOT=dir;
-process.env.TIDE_STATE=path.join(dir,'db');
+process.env.SOLVER_DATA_ROOT=dir;
+process.env.SOLVER_STATE=path.join(dir,'db');
 const {open,engine,get,insert,exact,inputKey}=require('../tools/ai/store.cjs');
 const {verifyPlan}=require('../tools/ai/replay.cjs');
 const ctx=open(),e=engine(ctx);
 test.after(()=>{ctx.db.close();fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})});
-function run(args,tool='tide'){
+function run(args,tool='solver'){
   const s=execFileSync(process.execPath,['tools/'+tool+'.cjs',...args.split(' ')],
     {cwd:root,encoding:'utf8',stdio:'pipe',windowsHide:true});
   assert.equal(s.trim().split('\n').length,1);
@@ -95,7 +95,7 @@ test('exploration really swaps cores, includes unseen combinations and keeps blo
     assert.deepEqual(c.data.profile,base.data.profile);
     assert.equal(x.focus[0],v.turns[6].roundDamage-base.meta.damage[6]);
   }
-  assert(run('check','history')['Tide-Failures.html']>0);
+  assert(run('check','history')['solver-failures.html']>0);
 });
 
 test('reject mismatched, legacy, disabled or out-of-range requests',()=>{

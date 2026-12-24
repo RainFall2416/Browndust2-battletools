@@ -3,17 +3,17 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync}=require('node:child_process');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tide-inventory-'));
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'solver-inventory-'));
 for(const sub of ['data/catalog','seasons/current'])
   fs.cpSync(path.resolve(__dirname,'..',sub),path.join(tmp,sub),{recursive:true});
-process.env.TIDE_DATA_ROOT=tmp;
-process.env.TIDE_STATE=path.join(tmp,'state');
+process.env.SOLVER_DATA_ROOT=tmp;
+process.env.SOLVER_STATE=path.join(tmp,'state');
 const {open,get,engine,inputKey}=require('../tools/ai/store.cjs');
 const {verifyPlan}=require('../tools/ai/replay.cjs');
 const inv=require('../tools/ai/inventory.cjs');
 const ctx=open(),e=engine(ctx),{db,m}=ctx;
 test.after(()=>{db.close();fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3})});
-const cli=s=>JSON.parse(execFileSync(process.execPath,[require.resolve('../tools/tide.cjs'),...s.split(' ')],
+const cli=s=>JSON.parse(execFileSync(process.execPath,[require.resolve('../tools/solver.cjs'),...s.split(' ')],
   {windowsHide:true,encoding:'utf8',stdio:'pipe'}));
 
 test('independent budgets use real slot grades and retain existing fingerprints',()=>{

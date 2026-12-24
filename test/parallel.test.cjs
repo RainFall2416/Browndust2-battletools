@@ -12,17 +12,17 @@ test('long searches respect the earliest kill and a strictly higher overkill',()
   assert.equal(stopReason({turn:15,total:101},15,100),'goal');
   assert.equal(stopReason({turn:15,total:101},13,100),undefined);
   assert.equal(stopReason({turn:13,total:50},15,100),'shorter');
-  assert.equal(stopReason({turn:13,total:50},13,100),'goal');
+  assert.equal(stopReason({turn:13,total:50},13,100,true),'goal');
   assert.equal(stopReason({turn:11,total:50},13,100),'shorter');
 });
 test('two independent CLI controllers share a single boss and finish without pending batches',async t=>{
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tide-dual-'));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'solver-dual-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}));
   const root=path.resolve(__dirname,'..');
   for(const sub of ['data/catalog','seasons/current'])
     fs.cpSync(path.join(root,sub),path.join(dir,sub),{recursive:true});
-  const opts={cwd:root,windowsHide:true,encoding:'utf8',env:{...process.env,TIDE_STATE:path.join(dir,'state'),TIDE_DATA_ROOT:dir}};
-  const args=s=>['tools/tide.cjs',...s.split(' ')];
+  const opts={cwd:root,windowsHide:true,encoding:'utf8',env:{...process.env,SOLVER_STATE:path.join(dir,'state'),SOLVER_DATA_ROOT:dir}};
+  const args=s=>['tools/solver.cjs',...s.split(' ')];
   const cli=s=>JSON.parse(execFileSync(process.execPath,args(s),{...opts,stdio:'pipe'}));
   const run=async s=>JSON.parse((await promisify(execFile)(process.execPath,args(s),opts)).stdout);
   assert.deepEqual(cli('loop-status').loops,[]);
@@ -54,13 +54,13 @@ test('two independent CLI controllers share a single boss and finish without pen
   assert(resumed.trend.best>=results.find(r=>r.target===15).trend.best);
   if(resumed.trend.stale===3)assert.equal(resumed.trend.strategy,'splice');
   const history=cmd=>JSON.parse(execFileSync(process.execPath,['tools/history.cjs',cmd],{...opts,stdio:'pipe'}));
-  const log=path.join(dir,'Tide-Failures.html');
+  const log=path.join(dir,'solver-failures.html');
   if(!results.some(r=>r.verified))history('build');
-  assert.equal(history('check')['Tide-Failures.html'],fs.statSync(log).size);
+  assert.equal(history('check')['solver-failures.html'],fs.statSync(log).size);
   fs.writeFileSync(log,fs.readFileSync(log,'utf8').replaceAll('\n','\r\n'));
   history('check');
   fs.appendFileSync(log,'x');
-  assert.throws(()=>history('check'),/Rebuild Tide-Failures/);
+  assert.throws(()=>history('check'),/Rebuild solver-failures/);
   const {DatabaseSync}=require('node:sqlite');
   const db=new DatabaseSync(path.join(dir,'state/current/water-001/boss.sqlite'));
   try{
@@ -74,7 +74,7 @@ test('two independent CLI controllers share a single boss and finish without pen
 });
 
 test('simultaneous first opens agree on WAL mode in one new database',async t=>{
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tide-wal-'));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'solver-wal-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}));
   const code=`
     const db=require('./tools/ai/catalog.cjs').database(process.argv[1]);

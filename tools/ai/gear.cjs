@@ -1,4 +1,5 @@
 'use strict';
+const water=require('./water-season.cjs');
 const {check}=require('./catalog.cjs');
 const inventory=require('./inventory.cjs');
 // Historical "both" also includes support upgrades. Reuse the exact subset
@@ -31,11 +32,11 @@ function resolve(ctx,target,record,gear,input){
     return {mode,tier:'fixed',bound};
   }
   if(mode==='all24'){
-    check(m.id==='water-001'&&target===13&&(!record||record.turn>target),'all24 僅供本期 T13 縮短回合');
+    check(m.id==='water-001'&&target===water.short&&(!record||record.turn>target),'all24 僅供本期 T13 縮短回合');
     check(!input||input.tier==='both'&&isAll(input.data),'指定種子與雙輸出配裝不符');
     return {mode,tier:'both',bound};
   }
-  check(mode!=='main24'||m.refinement==='single24'||target===13&&(!record||record.turn>target),
+  check(mode!=='main24'||m.refinement==='single24'||target===water.short&&(!record||record.turn>target),
     'main24 只允許縮短回合，不能用於同回合刷溢傷');
   check(mode!=='ring24'||m.refinement!=='single24','此舊期別固定主輸出三件 24');
   const tier=bound?.tier??(mode==='main24'&&m.refinement!=='single24'?'main24':

@@ -70,7 +70,7 @@ function buildHistory({m,theory,records,parameters,highlights,board,reference}=s
   const style = read('history/archive.css');
   if (/<\/(?:script|style)\b/i.test(code + style)) throw Error('Unexpected closing tag');
   const sha = createHash('sha256').update(code).digest('base64');
-  return read('history/archive.html')
+  return read('history/archive.html').replaceAll('__ICON__',require('./build.cjs').icon)
     .replace('/*CSS*/', () => style)
     .replace('__BOSS__',()=>label(m))
     .replace('__PAYLOAD__', () => JSON.stringify({records,parameters,highlights,board,reference,season:m.id,boss:m.event.boss.name}).replaceAll('<', '\\u003c'))
@@ -81,7 +81,7 @@ function buildHistory({m,theory,records,parameters,highlights,board,reference}=s
 function* buildFailures({m,theory,failures,board}) {
   const code = [...require('./build.cjs').core,'history/finish.js','history/sheet.js','history/theory.js','history/failures.js'].map(name=>offlineCode(name,m)).join('\n;\n');
   if (/<\/script\b/i.test(code)) throw Error('Unexpected closing tag in source');
-  const html=read('history/failures.html');
+  const html=read('history/failures.html').replaceAll('__ICON__',require('./build.cjs').icon);
   const best=board.current;
   const stats=path.join(dataRoot,'seasons/current/stats.html');
   const template=html.replace('<body>',()=>'<body data-season="'+m.id+'">').replace('<!--STATS-->',()=>fs.existsSync(stats)?read(stats).trim():'')
@@ -135,7 +135,7 @@ function pages(check,automatic=false){
     // overwrite an already published, newer pair of pages.
     const ticket=check?null:publication.issue(db);
     const view=library.snapshot(ctx,{stream:true}),result={};
-    for(const [file,chunks] of [['Tide-History.html',[buildHistory(view)]],['Tide-Failures.html',buildFailures(view)]]){
+    for(const [file,chunks] of [['solver-history.html',[buildHistory(view)]],['solver-failures.html',buildFailures(view)]]){
       const dest=path.join(dataRoot,file),tmp=dest+'.'+process.pid+'.'+ticket+'.tmp';
       const hash=check?createHash('sha256'):null,fd=check?null:fs.openSync(tmp,'wx');
       if(!check)files.push({tmp,dest});
@@ -171,6 +171,9 @@ function pages(check,automatic=false){
 module.exports = { pages, buildHistory, enginesForNode, readDeck };
 if (require.main === module) {
   const cmd=process.argv[2];
-  try { console.log(JSON.stringify(['build','check','publish'].includes(cmd) ? pages(cmd==='check',cmd==='publish') : require('./ai/archive.cjs').main(process.argv.slice(2)))); }
+  const draft=require('./ai/catalog.cjs').pendingStatus();
+  if(draft&&!process.argv.includes('--season')&&!process.argv.includes('--id')&&['verify','success','failures'].includes(cmd)){
+    console.log(JSON.stringify({...draft,verified:false,count:0}));
+  }else try { console.log(JSON.stringify(['build','check','publish'].includes(cmd) ? pages(cmd==='check',cmd==='publish') : require('./ai/archive.cjs').main(process.argv.slice(2)))); }
   catch (e) { console.error(JSON.stringify({error:e.message})); process.exitCode=1; }
 }

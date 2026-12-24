@@ -12,6 +12,7 @@ coverage/
 *.dll
 *.exe
 *.png
+!/assets/solver.png
 *.mp4
 *.onnx
 *.wav
@@ -19,6 +20,8 @@ coverage/
 
 # Generated player/history pages, legacy mirrors, runs and search scratch.
 /Tide*.html
+/Kazran*.html
+/solver*.html
 /history/*.json
 *.tmp
 *.checkpoint
@@ -29,6 +32,7 @@ coverage/
 !/seasons/current/
 /seasons/current/*
 !/seasons/current/season.json
+!/seasons/current/pending.json
 !/seasons/current/representatives.json
 !/seasons/current/loadouts.json
 !/seasons/current/plans.jsonl

@@ -7,8 +7,8 @@
 在專案根目錄執行。只需要期別 ID。沒有上期、沒有 HP、也沒有任何排軸時仍可開始。
 
 ```powershell
-node tools/tide.cjs boss-init --id new-001
-node tools/tide.cjs boss-gaps --id new-001
+node tools/solver.cjs boss-init --id new-001
+node tools/solver.cjs boss-gaps --id new-001
 ```
 
 - 使用者提供遊戲錄影、逐回合截圖、技能文字或戰鬥紀錄後，先記來源、版本、畫面時間、隊伍裝備、站位、出手順序與實測數字。需要補測時只列能區分現有假說的最小實驗，不反覆索取整段資料。工具不登入遊戲。
@@ -29,16 +29,16 @@ node tools/tide.cjs boss-gaps --id new-001
 ```
 
 ```powershell
-node tools/tide.cjs boss-log --id new-001 --file private/observations.json
-node tools/tide.cjs boss-gaps --id new-001
-node tools/tide.cjs boss-gaps --id new-001 --topic 範圍
+node tools/solver.cjs boss-log --id new-001 --file private/observations.json
+node tools/solver.cjs boss-gaps --id new-001
+node tools/solver.cjs boss-gaps --id new-001 --topic 範圍
 ```
 
 同一 topic 使用一致的候選名稱、單位與讀數類型。工具取各列符合實測的假說交集。空集合為 conflict，仍有多種可能或不足兩種 setup 為 test。supported 僅表示目前對照組支持單一假說，並未排除尚未提出的解釋。筆記只作背景，未確認且影響結算的效果必須另列實驗或停止建模。輸入錯誤可先按 topic 取最近的 n，再送 `{"id":"new-001","withdraw":[3]}` 撤回誤植項。保留真實反例，不能為了通過驗證而撤回。
 
 ## 2　把已知機制編進可執行模型
 
-`fixed-v1` 僅適用固定時序、單一中性非弱點目標，使用自由排軸既有的傷害與冷卻模型。所有隊員從 T1 在場，限 1～8 人，同一套隊員與配裝。無英雄或自動召喚。驗證一個目標回合，T13 用七列，T15 用八列。無 T15 舊紀錄時省略 benchmark，以當輪擊殺為目標。已有同一期基準時才填 T15 基準總傷害。
+`fixed-v1` 僅適用固定時序、單一中性非弱點目標，使用自由排軸既有的傷害與冷卻模型。所有隊員從 T1 在場，限 1～8 人，同一套隊員與配裝。無英雄或自動召喚。完整列出本期實測的 1～20 輪敵方行動，省略 target。劇本長度由 rounds 推得，舊檔的 target 若保留就必須與劇本一致。沒有同一期基準總傷害就省略 benchmark。boss-probe 回傳 horizon 和第一條的 kill。前者是最後一個我方行動回合，後者為 0 代表尚未擊殺。以實測核對後才可鎖定，勿將模型預測當作觀測值。
 
 若實測需要另外的屬性結算、物魔防分離、按血量轉相、多部位、反擊、隨機目標、不同驅散順序或尚未模擬的技能，保留研究庫，先補上引擎及實測回歸。不可把未知效果當成常數、套用 water-v1 或把技能描述直接當可執行規則。增加模型時一併核對編碼、解碼、站位、快算、逐輪重播、搜尋、歷史頁及版本鎖。
 
@@ -47,7 +47,7 @@ node tools/tide.cjs boss-gaps --id new-001 --topic 範圍
 ```js
 const model = {
   id: 'new-001', engine: 'fixed-v1', scope: 'single-neutral',
-  catalog: 'bd2-20261220', target: 13, allCrit: true,
+  catalog: 'bd2-20261220', allCrit: true,
   boss: {name:'測試王', hp:999999999, def:0, initial:15, regen:6, normal:1, chain:10},
   conclusions: {'範圍':'直線'},
   rounds: Array.from({length:7}, (_,i) => ({
@@ -72,8 +72,8 @@ require('node:fs').writeFileSync('private/model.json',JSON.stringify(model,null,
 只適用上面的 `fixed-v1` 範圍。複製模型至 `private/boss-script.json`，移除 team、seeds，保留已確認的首領技能、回合與圖鑑版本。
 
 ```powershell
-node tools/tide.cjs boss-team --id new-001 --file private/boss-script.json --budget 12
-node tools/tide.cjs boss-team --id new-001 --file private/boss-script.json --budget 12 --from P1
+node tools/solver.cjs boss-team --id new-001 --file private/boss-script.json --budget 12
+node tools/solver.cjs boss-team --id new-001 --file private/boss-script.json --budget 12 --from P1
 ```
 
 - 第一次按 SP、支援、傷害、生存挑選隊員。試算普攻及自動填技，避開受擊區，優先增益後輸出。後續會依 next 補生存、SP、支援或傷害，也會獨立另組隊伍。將 P1 換成實際候選編號。comparison 比較同一父隊的最佳換人結果，delta 是傷害差，先看可行性和擊殺回合再看傷害。這是有限預算的候選搜尋。
@@ -94,9 +94,9 @@ node tools/tide.cjs boss-team --id new-001 --file private/boss-script.json --bud
 把獨立實測寫至 `private/traces.json`。格式為 `{"id":"new-001","traces":[{"seed":1,"source":"錄影名稱與時間","turns":[...]}]}`。seed 從 1 開始。提前擊殺只記到擊殺輪。每輪一列六個非負整數，依序為開始 SP、支出 SP、結餘 SP、該輪傷害、全隊本輪受到的直接扣血合計、驅散人數。回合傷害含敵方回合末持續傷害，最終達標另扣最後一次敵方回合末傷害。禁止將 probe 的模型預測抄回當成實戰。
 
 ```powershell
-node tools/tide.cjs boss-log --id new-001 --file private/traces.json
-node tools/tide.cjs boss-probe --id new-001 --file private/model.json
-node tools/tide.cjs boss-lock --id new-001 --file private/model.json
+node tools/solver.cjs boss-log --id new-001 --file private/traces.json
+node tools/solver.cjs boss-probe --id new-001 --file private/model.json
+node tools/solver.cjs boss-lock --id new-001 --file private/model.json
 node tools/history.cjs verify --season new-001
 ```
 
@@ -107,13 +107,13 @@ probe 的 first 標出第一個不符的回合與兩側讀數。缺實測、實�
 需要切換時先確認沒有工作正在進行。啟用後保留原期的唯讀封存與實測紀錄。
 
 ```powershell
-node tools/tide.cjs season-activate --id new-001
-node tools/tide.cjs status
-node tools/tide.cjs best
-node tools/tide.cjs solve --budget 1000
+node tools/solver.cjs season-activate --id new-001
+node tools/solver.cjs status
+node tools/solver.cjs best
+node tools/solver.cjs hunt --workers 2 --budget 128 --brief
 ```
 
-後續只讀 AGENTS.md 和單行摘要。對兩條候選可用 compare 與 mix。只有 T13 可跑 challenge。不要在每輪貼資料或重讀研究檔。只有實機與重播不符、發現新機制或版本變更時再開研究流程。
+後續只讀 AGENTS.md 和單行摘要。對兩條候選可用 compare 與 mix。共用搜尋不填 T，先確認 kill，再看 aim。已擊殺時用完整劇本嘗試提前擊殺。舊版 challenge 限指定專項，不作通用入口。不要在每輪貼資料或重讀研究檔。只有實機與重播不符、發現新機制或版本變更時再開研究流程。
 
 ## 預演與正式紀錄
 

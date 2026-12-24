@@ -21,7 +21,7 @@ function selection(ctx,target,record,gear,requested=[]){
   if(inv.automatic(mode))check(db.prepare('SELECT 1 FROM inventory_plan WHERE mode=? AND uid=?').get(mode,id),'種子與件數不符');
   return {leader,tier,gear:mode,prepared,lock:grades(leader)};
 }
-async function hunt(ctx,{target=ctx.m.target,workers=2,budget=1000,gear,seeds=[],random=require('node:crypto').randomInt(0x100000000),et,group,turn,groups,phase}){
+async function hunt(ctx,{target=ctx.m.target,aim,workers=2,budget=1000,gear,seeds=[],random=require('node:crypto').randomInt(0x100000000),et,group,turn,groups,phase}){
   check(!et&&!groups&&!phase&&!turn&&seeds.length<=1,'固定劇本只接受一個起點，不支援 ET 或水王專用策略');
   check(budget>=8&&budget<=2000000,'budget 8～2000000');
   const started=performance.now(),{db,m}=ctx;
@@ -31,7 +31,7 @@ async function hunt(ctx,{target=ctx.m.target,workers=2,budget=1000,gear,seeds=[]
   const trend=require('./trend.cjs').begin(db,{target,et:0,tier,grades:lock},leader);
   const stats={};
   const results=await require('./solve.cjs').solve(ctx,{seeds:[leader.id],budget,mode:'auto',gear:pool.gear,
-    parallel:true,random,workers,stats});
+    parallel:true,aim,random,workers,stats});
   const sum=k=>results.reduce((n,r)=>n+r[k],0);
   const computed=sum('computed'),r=results[0],c=seed(db,r.best),hp=m.event.boss.hp;
   const goal=require('./competition.cjs').threshold(db,record,hp);

@@ -2,9 +2,9 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync}=require('node:child_process');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tide-record-'));
-process.env.TIDE_STATE=path.join(tmp,'state');
-process.env.TIDE_DATA_ROOT=tmp;
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'solver-record-'));
+process.env.SOLVER_STATE=path.join(tmp,'state');
+process.env.SOLVER_DATA_ROOT=tmp;
 for(const dir of ['seasons/current','data/catalog'])
   fs.cpSync(path.resolve(__dirname,'..',dir),path.join(tmp,dir),{recursive:true});
 const {open,get,seed,insert,best}=require('../tools/ai/store.cjs');
@@ -105,17 +105,17 @@ test('a disabled representative and a disabled F seed remain replayable on an is
   assert(best(db,m,opts)[0]);
   const alt=path.join(tmp,'fresh');
   const cli=(args,entry='history')=>JSON.parse(execFileSync(process.execPath,['tools/'+entry+'.cjs',...args.split(' ')],
-    {cwd:path.resolve(__dirname,'..'),env:{...process.env,TIDE_STATE:alt},windowsHide:true,encoding:'utf8',stdio:'pipe'}));
+    {cwd:path.resolve(__dirname,'..'),env:{...process.env,SOLVER_STATE:alt},windowsHide:true,encoding:'utf8',stdio:'pipe'}));
   assert.equal(cli('invalidate --id R16 --reason mismatch').current,null);
   assert.equal(cli('verify --id R16').representatives,1);
   assert.equal(cli('success').historicalWins,12);
   assert.equal(cli('restore --id R16').current.id,'R16');
   assert.equal(cli('invalidate --id F680').invalid,true);
   // F680 belongs to the historical dual-24 pool, not the new default.
-  assert.notEqual(cli('best --tier both','tide').top[0].id,'F680');
-  assert.throws(()=>cli('solve --seeds F680 --budget 1','tide'));
+  assert.notEqual(cli('best --tier both','solver').top[0].id,'F680');
+  assert.throws(()=>cli('solve --seeds F680 --budget 1','solver'));
   assert.equal(cli('verify --id F680').ok,true);
   assert.equal(cli('restore --id F680').invalid,false);
-  assert.equal(cli('best --tier both','tide').top[0].id,'F680');
+  assert.equal(cli('best --tier both','solver').top[0].id,'F680');
   assert.equal(cli('success').invalid.length,0);
 });

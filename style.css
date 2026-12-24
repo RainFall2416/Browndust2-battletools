@@ -30,6 +30,7 @@ h2,
 p {
   margin: 0;
 }
+h1 img { vertical-align: middle; }
 h1 {
   font-size: 31px;
 }

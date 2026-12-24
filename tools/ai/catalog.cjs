@@ -4,8 +4,11 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const root = path.resolve(__dirname, '../..');
 // Tests can supply a separate data directory. No executable modules load from it.
-const dataRoot = process.env.TIDE_DATA_ROOT || root;
-const state = process.env.TIDE_STATE || path.join(root, 'private/tide');
+const dataRoot = process.env.SOLVER_DATA_ROOT || process.env.TIDE_DATA_ROOT || root;
+const currentState=path.join(root,'private/solver'),legacyState=path.join(root,'private/tide');
+// Existing installations must not silently create an empty second boss database.
+const state=process.env.SOLVER_STATE||process.env.TIDE_STATE||
+  (fs.existsSync(currentState)||!fs.existsSync(legacyState)?currentState:legacyState);
 const json = JSON.stringify;
 const hash = value => createHash('sha256').update(typeof value === 'string' ? value : json(value)).digest('hex');
 const read = file => fs.readFileSync(file,'utf8').replace(/\r\n?/g,'\n');
@@ -19,6 +22,21 @@ const source = version => path.join(dataRoot,'data/catalog',safe(version)+'.json
 const active = path.join(dataRoot,'seasons/current');
 // Each ID denotes one occurrence of one boss, including reruns.
 const home = (kind,id) => path.join(state,kind,safe(id));
+function pending(){
+  const file=path.join(active,'pending.json');
+  if(!fs.existsSync(file))return;
+  check(!fs.existsSync(path.join(active,'season.json')),'當期同時存在正式設定與暫定標記');
+  const {id,catalog}=parse(file);
+  return {id:safe(id),catalog:safe(catalog)};
+}
+function pendingStatus(){
+  const p=pending();
+  if(!p)return;
+  const locked=fs.existsSync(path.join(draft(p.id),'inputs','season.json'));
+  const ready=fs.existsSync(path.join(draft(p.id),'boss.sqlite'));
+  return {season:p.id,stage:locked?'locked':'research',pending:true,boss:null,attribute:null,
+    next:'node tools/solver.cjs '+(locked?'season-activate':ready?'boss-gaps':'boss-init')+' --id '+p.id};
+}
 const archived = id => home('archive',id);
 const draft = id => home('drafts',id);
 const local = id => path.join(fs.existsSync(archived(id)) ? archived(id) : draft(id),'inputs');
@@ -132,4 +150,4 @@ function catalog(version) {
     };
   } catch(e){db.close();throw e}
 }
-module.exports={root,dataRoot,state,source,active,local,seasonDir,home,archived,draft,read,parse,hash,json,check,safe,database,transaction,validate,publish,catalog};
+module.exports={root,dataRoot,state,source,active,pending,pendingStatus,local,seasonDir,home,archived,draft,read,parse,hash,json,check,safe,database,transaction,validate,publish,catalog};

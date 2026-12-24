@@ -3,17 +3,17 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync}=require('node:child_process');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tide-gear-'));
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'solver-gear-'));
 for(const sub of ['data/catalog','seasons/current'])
   fs.cpSync(path.resolve(__dirname,'..',sub),path.join(tmp,sub),{recursive:true});
-process.env.TIDE_DATA_ROOT=tmp;
-process.env.TIDE_STATE=path.join(tmp,'state');
+process.env.SOLVER_DATA_ROOT=tmp;
+process.env.SOLVER_STATE=path.join(tmp,'state');
 const {open,get,engine,inputKey}=require('../tools/ai/store.cjs');
 const {verifyPlan}=require('../tools/ai/replay.cjs');
 const {inspect}=require('../tools/ai/gear.cjs');
 const ctx=open(),e=engine(ctx),{db,m}=ctx;
 test.after(()=>{db.close();fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3})});
-const cli=s=>JSON.parse(execFileSync(process.execPath,[require.resolve('../tools/tide.cjs'),...s.split(' ')],
+const cli=s=>JSON.parse(execFileSync(process.execPath,[require.resolve('../tools/solver.cjs'),...s.split(' ')],
   {windowsHide:true,encoding:'utf8',stdio:'pipe'}));
 
 test('same actions, different grades retain distinct keys and actual slots',()=>{
@@ -62,7 +62,7 @@ test('controller propagates authorized grades through rotation and automatic int
     }));
     assert.deepEqual(raised,['Weapon','Jewelry','Gloves'].map(k=>[c.data.primary,k,24]));
   }
-  const page=fs.readFileSync(path.join(tmp,'Tide-Failures.html'),'utf8');
+  const page=fs.readFileSync(path.join(tmp,'solver-failures.html'),'utf8');
   assert(page.includes('13/main24')&&page.includes('13/primary'));
   assert.throws(()=>cli('hunt --gear ring24 --seeds '+high.last.best+' --budget 32'),/配裝模式/);
   const normal=cli(loop+' --gear ring24');

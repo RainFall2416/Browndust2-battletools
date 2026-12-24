@@ -1,17 +1,19 @@
 'use strict';
+const water=require('./water-season.cjs');
 const {engine,seed,exact,inputKey}=require('./store.cjs');
 const {allocate}=require('./refinement.cjs');
 const {replay}=require('./replay.cjs');
 
 // The original water season shipped without single-ring seeds. Bootstrap a
 // separate pool once per search condition, leaving every old replay intact.
-function prepare(ctx,{target=13,et=2,crit=1,tier='primary'}={}){
+function prepare(ctx,{target,et=2,crit=1,tier='primary'}={}){
   const {db,m}=ctx;
   if(m.engine!=='water-v1'||(m.refinement&&tier!=='main24')||ctx.frozen)return 0;
+  target??=require('./objective.cjs').automatic(ctx).target;
   const filter='rule=? AND target=? AND et=? AND crit=? AND exact NOT IN (SELECT exact FROM excluded_input)';
   const args=[m.rule,target,et,crit];
   if(db.prepare(`SELECT 1 FROM plan WHERE tier=? AND ${filter} LIMIT 1`).get(tier,...args))return 0;
-  const source=target===15?'weapon':'both';
+  const source=target===water.long?'weapon':'both';
   const sources=db.prepare(`SELECT id FROM (
     SELECT id,row_number() OVER (PARTITION BY json_extract(data,'$.units[3][0]','$.units[4][0]','$.units[6][0]','$.units[7][0]')
       ORDER BY CASE WHEN kill>0 THEN kill ELSE 99 END,total DESC,rowid) n

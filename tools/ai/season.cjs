@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
-const {dataRoot,active,home,archived,draft,local,check,safe,parse,source,json,catalog}=require('./catalog.cjs');
+const {dataRoot,active,home,archived,draft,local,pending,check,safe,parse,source,json,catalog}=require('./catalog.cjs');
 const {seed:get,lock,engine,goal,open}=require('./store.cjs');
 const {simulate,replay}=require('./replay.cjs');
 function create(ctx,{id,version,boss,benchmark,seeds}){
@@ -68,6 +68,7 @@ function saveDraft(m,pinned,rows,units,research=false){
 }
 // Materialise the browser snapshot from the selected version, independently of SQLite.
 function offline(m){
+  if(!m.event)m={...m,event:{pendingId:m.id,boss:{},skillIds:[]}};
   const {roster,gear,ranges,cooldownReduction,worn}=parse(source(m.catalog));
   const {collection,bursts,fullPotential,potentialOff,...rest}=m.event;
   const raid15={...rest,ranges,cooldownReduction,collection,bursts,fullPotential,potentialOff};
@@ -79,11 +80,62 @@ function offline(m){
     array({...rosterMeta,raid15},'characters',characters)+',\n  gear: '+array({...gearMeta,worn},'items',items)+
     '\n};\nif (typeof module !== "undefined") module.exports = TideData;\n';
 }
+// Seal an existing season without creating a battle model for its successor.
+// Open the original schema read-only first, so archiving cannot award results
+// or migrate an old history. Only checkpoint the WAL before the directory move.
+function archive(id,next){
+  safe(id);safe(next);
+  const dest=archived(id),file=path.join(active,'season.json');
+  check(fs.existsSync(file)&&parse(file).id===id&&id!==next&&!pending(),'請核對目前期別與新草稿 ID');
+  check(!fs.existsSync(dest)&&!fs.existsSync(home('current',next))&&!fs.existsSync(archived(next)),'封存或新期別已存在');
+  const draftInfo=require('./research.cjs').run('boss-gaps',{id:next});
+  check(draftInfo.stage==='research','新期必須是尚未鎖定的研究草稿');
+  const ctx=open(undefined,true,true);
+  const {folder,m}=ctx;
+  try{
+    for(const dir of [folder,active])check(fs.realpathSync(dir)===dir&&!fs.lstatSync(dir).isSymbolicLink(),'請使用專案內的實體期別目錄');
+    check(!fs.existsSync(path.join(folder,'inputs')),'資料庫目錄已有 inputs');
+  }finally{ctx.db.close()}
+  const db=require('./catalog.cjs').database(ctx.file);
+  try{
+    const exists=name=>require('./competition.cjs').exists(db,name);
+    check(!require('./loop.cjs').list(db).some(r=>r.running),'請先停止持續搜尋');
+    check(!db.prepare('SELECT 1 FROM job WHERE owner IS NOT NULL LIMIT 1').get(),'仍有運算租約');
+    if(exists('active_writer'))check(!require('./preview.cjs').busy(db),'仍有寫入中工作');
+    if(exists('pending_batch'))check(!db.prepare('SELECT 1 FROM pending_batch LIMIT 1').get(),'有未完成的批次');
+    if(exists('page_retry'))check(!db.prepare('SELECT 1 FROM page_retry LIMIT 1').get(),'請先更新歷史頁');
+    check(!db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy,'仍有連線使用首領庫');
+    check(db.prepare('PRAGMA journal_mode=DELETE').get().journal_mode==='delete','首領庫無法封存');
+  }finally{db.close()}
+  fs.mkdirSync(path.dirname(dest),{recursive:true});
+  const staging=fs.mkdtempSync(path.join(path.dirname(active),'.pending-'));
+  const undo=[];
+  function move(a,b){
+    check(!fs.existsSync(b),'封存目的地已存在 '+b);
+    fs.renameSync(a,b);
+    undo.unshift(()=>fs.renameSync(b,a));
+  }
+  try{
+    fs.writeFileSync(path.join(staging,'pending.json'),json({id:next,catalog:m.catalog})+'\n',{flag:'wx'});
+    move(folder,dest);
+    move(active,path.join(dest,'inputs'));
+    for(const name of ['solver.html','solver-history.html','solver-failures.html']){
+      const source=path.join(dataRoot,name);
+      if(fs.existsSync(source))move(source,path.join(dest,name));
+    }
+    move(staging,active);
+  }catch(e){
+    for(const rollback of undo)rollback();
+    throw e;
+  }
+  return {archived:id,...require('./catalog.cjs').pendingStatus()};
+}
 function activate(id){
   const next=open(safe(id),true);
   let prev,tmp;
   try{
-    if(fs.existsSync(active))prev=open(undefined,true);
+    const waiting=pending();
+    if(fs.existsSync(path.join(active,'season.json')))prev=open(undefined,true);
     const dest=prev&&archived(prev.m.id), current=home('current',id);
     check(next.dir!==active&&(!dest||!fs.existsSync(dest))&&!fs.existsSync(current),'期別相同或本機目錄已存在');
     for(const ctx of [next,prev].filter(Boolean)){
@@ -116,6 +168,10 @@ function activate(id){
         move(prev.folder,dest);
         move(active,path.join(dest,'inputs'));
       }
+      if(waiting){
+        check(fs.readdirSync(active).length===1,'暫定目錄還有其他檔案，請先確認');
+        move(active,tmp+'.pending');
+      }
       move(next.dir,active);
       move(next.folder,current);
       fs.renameSync(tmp,output);
@@ -123,6 +179,7 @@ function activate(id){
       for(const rollback of undo)rollback();
       throw err;
     }
+    if(waiting){fs.unlinkSync(path.join(tmp+'.pending','pending.json'));fs.rmdirSync(tmp+'.pending')}
     return {active:id,archived:prev?.m.id,rebuild:'npm run build'};
   }finally{
     if(next.db.isOpen)next.db.close();
@@ -130,4 +187,4 @@ function activate(id){
     if(tmp&&fs.existsSync(tmp))fs.unlinkSync(tmp);
   }
 }
-module.exports={create,activate,offline,saveDraft};
+module.exports={create,archive,activate,offline,saveDraft};

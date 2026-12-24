@@ -14,11 +14,11 @@ if(JSON.parse(fs.readFileSync(path.join(root,'seasons/current/season.json'),'utf
   throw Error('This benchmark requires the water-001 fixtures');
 const parent=fs.realpathSync(os.tmpdir());
 for(const target of [13,15]){
-  const tmp=fs.mkdtempSync(path.join(parent,'tide-bench-'));
+  const tmp=fs.mkdtempSync(path.join(parent,'solver-bench-'));
   try{
     for(const dir of ['data/catalog','seasons/current'])fs.cpSync(path.join(root,dir),path.join(tmp,dir),{recursive:true});
-    const cli=args=>execFileSync(process.execPath,['tools/tide.cjs',...args.map(String)],{cwd:root,encoding:'utf8',
-      windowsHide:true,env:{...process.env,TIDE_DATA_ROOT:tmp,TIDE_STATE:path.join(tmp,'state')}}).trim();
+    const cli=args=>execFileSync(process.execPath,['tools/solver.cjs',...args.map(String)],{cwd:root,encoding:'utf8',
+      windowsHide:true,env:{...process.env,SOLVER_DATA_ROOT:tmp,SOLVER_STATE:path.join(tmp,'state')}}).trim();
     const {season,rev,plans}=JSON.parse(cli(['status']));
     const file=path.join(tmp,'state','current',season,'boss.sqlite');
     const initialSize=fs.statSync(file).size;
@@ -34,7 +34,7 @@ for(const target of [13,15]){
       const start=performance.now(),out=cli(args);
       ms+=performance.now()-start;
       const r=JSON.parse(out);
-      if(o.raw)messages.push(['node tools/tide.cjs '+args.join(' '),out]);
+      if(o.raw)messages.push(['node tools/solver.cjs '+args.join(' '),out]);
       computed+=r.computed;verified+=r.verified;duplicates+=r.duplicates;hits+=r.hits;blocked+=r.blocked;
       screened+=r.screened;waitMs+=r.db?.waitMs??r.waitMs;
       gaps.push(r.trend?.gap??r.gap);

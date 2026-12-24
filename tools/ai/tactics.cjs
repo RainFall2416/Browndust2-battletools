@@ -1,4 +1,5 @@
 'use strict';
+const water=require('./water-season.cjs');
 const {check,json,transaction}=require('./catalog.cjs');
 const {seed,engine,insert,inputKey,exact,goal,best}=require('./store.cjs');
 const {award,better}=require('./records.cjs');
@@ -204,18 +205,19 @@ function explore(ctx,o){
 
 function run(ctx,cmd,o){
   const {db,m}=ctx,e=engine(ctx);
-  const requested=o.id&&seed(db,o.id),target=o.target??requested?.target??m.target??13;
+  const requested=o.id&&seed(db,o.id),target=o.target??requested?.target??require('./objective.cjs').automatic(ctx).target;
   const competition=require('./competition.cjs');
   const group=requested&&db.prepare('SELECT pool FROM ranked WHERE uid=?').get(requested.id)?.pool;
   const record=competition.record(ctx,target,group);
   const et=o.et??(e.fixed?0:requested?requested.data.units.length-7:2);
-  check([13,15].includes(target)&&(!requested||requested.target===target&&requested.rule===m.rule),'請用當期規則、同目標的種子');
+  require('./store.cjs').goal(m,target);
+  check((!requested||requested.target===target&&requested.rule===m.rule),'請用當期規則、同目標的種子');
   check(e.fixed?et===0&&cmd!=='explore':[1,2].includes(et)&&(!requested||requested.data.units.length===7+et),'ET 或引擎不相容');
   check(o.turn===undefined||o.turn%2===1&&o.turn<=target,'turn 請用目標內的奇數回合');
   check(o.limit===undefined||o.limit>=1&&o.limit<=6,'limit 1～6');
   check(o.budget===undefined||o.budget>=1&&o.budget<=5000,'budget 1～5000');
   const readonly=cmd==='cause'||cmd==='constraint';
-  check(readonly||target!==15||!record||record.turn>=15,'已取得較短回合，停止搜尋 T15');
+  check(readonly||!record||record.turn>=target||record.pool,'已取得較短回合，停止搜尋較長軸');
   let c=requested,candidates;
   if(e.fixed){
     const id=!readonly&&(!c||o.gear)?require('./fixed-search.cjs').selection(ctx,target,record,o.gear,c?[c.id]:[]).leader.id:
@@ -223,7 +225,7 @@ function run(ctx,cmd,o){
     check(id,'無有效種子');
     c=seed(db,id);
   }else if(!c||!readonly){
-    const gear=o.gear??(c&&target===13&&m.id==='water-001'&&(!record||record.turn>target)&&
+    const gear=o.gear??(c&&target===water.short&&m.id==='water-001'&&(!record||record.turn>target)&&
       require('./gear.cjs').isAll(c.data)?'all24':undefined);
     const pool=require('./hunt.cjs').selection(ctx,et,c?[c.id]:[],cmd==='explore'?1:0,target,record,readonly,gear);
     candidates=pool.candidates;

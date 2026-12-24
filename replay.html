@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'"
     />
-    <title>潮汐 · 公會戰離線複算</title>
+    <link rel="icon" type="image/png" href="assets/solver.png" />
+    <title>Kazran · 公會戰離線複算</title>
     <link rel="stylesheet" href="style.css" />
     <script defer src="src/names.js"></script>
     <script defer src="src/raid-rules.js"></script>
@@ -20,11 +21,11 @@
   </head>
   <body>
     <main>
-      <a href="index.html">← 返回自由排軸</a>　<a href="Tide-History.html">歷代排軸館</a>
+      <a href="index.html">← 返回自由排軸</a>　<a href="solver-history.html">歷代排軸館</a>
       <header>
         <div>
-          <p class="eyebrow">TIDE &nbsp; / &nbsp; RAID PLANNER</p>
-          <h1>潮汐 · 公會戰複算</h1>
+          <p class="eyebrow">RAID PLANNER</p>
+          <h1><img src="assets/solver.png" width="48" height="48" alt="" /> Kazran · 公會戰複算</h1>
         </div>
         <div class="tools">
           <button id="reset">恢復示範</button><button id="save">匯出示範 JSON</button

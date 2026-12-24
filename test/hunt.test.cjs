@@ -2,16 +2,16 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tide-hunt-'));
-process.env.TIDE_STATE=tmp;
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'solver-hunt-'));
+process.env.SOLVER_STATE=tmp;
 const {open,engine,get}=require('../tools/ai/store.cjs');
 const {stateCache}=require('../tools/ai/state.cjs');
 const {rows,mutate}=require('../tools/ai/solve.cjs');
 const {observe,fragments,graft,choosePhase}=require('../tools/ai/adaptive.cjs');
 const {execFileSync}=require('node:child_process');
 function run(args){
-  return JSON.parse(execFileSync(process.execPath,[path.resolve(__dirname,'../tools/tide.cjs'),...args.split(' ')],
-    {env:{...process.env,TIDE_DATA_ROOT:tmp},encoding:'utf8',stdio:'pipe',windowsHide:true}));
+  return JSON.parse(execFileSync(process.execPath,[path.resolve(__dirname,'../tools/solver.cjs'),...args.split(' ')],
+    {env:{...process.env,SOLVER_DATA_ROOT:tmp},encoding:'utf8',stdio:'pipe',windowsHide:true}));
 }
 const {verifyPlan}=require('../tools/ai/replay.cjs');
 const ctx=open(),e=engine(ctx);

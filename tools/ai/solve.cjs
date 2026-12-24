@@ -1,4 +1,5 @@
 'use strict';
+const water=require('./water-season.cjs');
 const {randomUUID}=require('node:crypto');
 const {Worker,isMainThread,workerData,parentPort}=require('node:worker_threads');
 const {hash,json,read,check,transaction}=require('./catalog.cjs');
@@ -104,7 +105,7 @@ function ask(message){
     parentPort.postMessage(message);
   });
 }
-async function run({preview,m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initial}){
+async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initial}){
   const counters=['hits','blocked','probes','switches','grafts','graftValid','verified'];
   for(const key of counters)s[key]??=0;
   const before={...s};
@@ -175,7 +176,8 @@ async function run({preview,m,pinned,ref,budget,mode,policy,id,seed,owner,s,stat
         for(let h=0;h<changes;h++){
           let action=strategies[h&&mode==='auto'?rand(4):arm];
           if(policy&&phase!=='range'&&action==='skill'&&rand(4))action=strategies[rand(2)];
-          const j=policy&&phase!=='range'&&rand(3)===0?focus:undefined;
+          const limit=aim&&aim<seed.target?(aim+1)/2:turns.length;
+          const j=policy&&phase!=='range'&&focus<limit&&rand(3)===0?focus:rand(limit);
           mutate(turns,p,action,rand,j);
         }
         for(const config of configs){
@@ -207,7 +209,7 @@ async function run({preview,m,pinned,ref,budget,mode,policy,id,seed,owner,s,stat
         const bound=screenScore(z,seed.target);
         if(bound>=s.best*0.98)s.arms[arm][1]++;
         if(!preview&&!better(z.kill,bound,s.bestKill,s.best))continue;
-        const score=!e.fixed&&seed.target===15&&!z.kill
+        const score=!e.fixed&&seed.target===water.long&&!z.kill
           ?screenScore(k.evaluate(x,true),seed.target):bound;
         if(!preview&&!better(z.kill,score,s.bestKill,s.best))continue;
         const q=e.validateNew(k.restore(x));
@@ -253,7 +255,7 @@ function writer(db,stats,gear){
   const renew=db.prepare('UPDATE job SET expires=unixepoch()+120 WHERE id=? AND owner=?');
   const commit=db.prepare('UPDATE job SET checkpoint=?,expires=unixepoch()+120 WHERE id=? AND owner=?');
   const finish=db.prepare('DELETE FROM pending_batch WHERE owner=?');
-  const faster=db.prepare("SELECT 1 FROM real_record WHERE kill<15 AND json_extract(family,'$[0]')<15 LIMIT 1");
+  const faster=db.prepare("SELECT 1 FROM real_record WHERE kill<? AND json_extract(family,'$[0]')<? LIMIT 1");
   return (id,owner,target,message)=>{
     const start=performance.now();
     return transaction(db,()=>{
@@ -266,7 +268,7 @@ function writer(db,stats,gear){
   };
   function apply(id,owner,target,message){
     if(message.keys){
-      if(target===15&&faster.get())return {stop:true};
+      if(faster.get(target,target))return {stop:true};
       check(renew.run(id,owner).changes===1,'工作租約已轉移');
       const keys=message.keys,mask=new Uint8Array(keys.length/32),undo=[];
       for(let i=0;i<mask.length;i++){
@@ -288,12 +290,12 @@ function writer(db,stats,gear){
     return {record:checkpoint.record};
   }
 }
-async function lane(ctx,write,{seed:ref,budget,random,policy},mode){
+async function lane(ctx,write,{seed:ref,budget,random,policy},mode,aim){
   const {db,m,pinned}=ctx,seed=usable(db,ref);
   check(seed.rule===m.rule,'新搜尋不允許沿用舊規則 '+ref);
-  const id=jobId(ctx,seed,policy?[mode,policy]:mode,random);
+  const id=jobId(ctx,seed,aim&&aim<seed.target?[mode,policy,aim]:policy?[mode,policy]:mode,random);
   const {owner,s,state}=claim(db,id,seed,{mode,random,policy},budget);
-  const data={preview:ctx.preview,m,pinned,ref,budget,mode,policy,id,seed,owner,s,state};
+  const data={aim,preview:ctx.preview,m,pinned,ref,budget,mode,policy,id,seed,owner,s,state};
   if(!owner)return run(data);
   try{
     data.initial=usable(db,s.bestId).data.turns;
@@ -353,7 +355,7 @@ async function solve(ctx,options){
   async function next(){
     while(cursor<jobs.length){
       try{
-        const r=await lane(ctx,write,jobs[cursor++],mode);
+        const r=await lane(ctx,write,jobs[cursor++],mode,options.aim);
         results.push(r);
         if(options.policies&&(r.won||r.status==='superseded'))cursor=jobs.length;
       }catch(err){cursor=jobs.length;throw err}

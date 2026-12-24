@@ -34,11 +34,12 @@
   const box = (path, label, v) =>
     `<label class="check"><input type="checkbox" data-f="${path}" ${v ? 'checked' : ''}>${label}</label>`;
   const script = T.battle.raid?.template;
-  const key = script ? 'tide.fixed.'+T.battle.raid.fixedId : 'tide.route16.v1',
+  const pending = T.battle.raid?.pendingId;
+  const key = pending ? 'tide.draft.'+pending : script ? 'tide.fixed.'+T.battle.raid.fixedId : 'tide.route16.v1',
     history = [],
     future = [];
   let previousDraft;
-  let p = script ? T.clean(script) : TideSixteen.preset(),
+  let p = pending ? T.create() : script ? T.clean(script) : TideSixteen.preset(),
     n = 0,
     focus = 0,
     enemy = false,
@@ -53,7 +54,7 @@
     pitch,
     storageBad = false;
   try {
-    previousDraft = localStorage.getItem('tide.free.v1');
+    previousDraft = !pending&&localStorage.getItem('tide.free.v1');
     const old = localStorage.getItem(key);
     if (old && old.length < 3e6) p = T.clean(JSON.parse(old));
   } catch {
@@ -195,7 +196,7 @@
     const timelineX = $('timeline')?.scrollLeft || 0;
     app.innerHTML = `
    <div class="sub">
-   <div><div class="kicker">${res.native16?(p.units.length===8?'單 ET 專項複算 · ':'雙 ET 專項複算 · '):res.fallback?'自由試算 · ':''}${modeName()}　/　${esc(p.enemy)}　·　${p.units.length} 人</div>
+   <div><div class="kicker">${pending?'首領暫定 · 自由試算 · ':res.native16?(p.units.length===8?'單 ET 專項複算 · ':'雙 ET 專項複算 · '):res.fallback?'自由試算 · ':''}${modeName()}　/　${esc(p.enemy)}　·　${p.units.length} 人</div>
    ${btn('settings', esc(p.name) + ' <span>✎</span>', '', 'name', 'title="編輯方案與戰鬥參數"')}</div>
    <div class="tools"><small>${storageBad ? '無法在本機儲存，請匯出' : saved || '本機草稿'}</small>
      ${btn('undo', '↶', '', 'icon', `title="復原" aria-label="復原" ${history.length ? '' : 'disabled'}`)}${btn('redo', '↷', '', 'icon', `title="重做" aria-label="重做" ${future.length ? '' : 'disabled'}`)}
@@ -393,10 +394,10 @@
       t = res.turns[n];
     switch (type) {
       case 'new':
-        temp = { mode: p.mode, style: p.mode==='guild'?(script?'script':'route16'):'empty', name: '我的排軸', length: p.mode === 'guild' ? 8 : 6 };
+        temp = { mode: p.mode, style: p.mode==='guild'&&!pending?(script?'script':'route16'):'empty', name: '我的排軸', length: p.mode === 'guild' ? 8 : 6 };
         return dialog(
           '建立方案',
-          `<div class="inputs">${txt('name', '方案名', temp.name)}${select('mode', '模式', p.mode, { guild: '公會聯合戰 · 5 × 5', hunt: '魔獸追蹤者 · 3 × 4' })}${select('style', '起始範本', temp.style, { empty: '空白編隊', basic: '練習隊 · 全普攻', demo: '練習隊 · 範例排軸', ...(temp.mode==='guild'?script?{script:script.enemy}:{route16:'第 16 套 · 雙 ET · 97 層終爆',singleET:'單 ET · 客棧暖陽 · 水之統治者 Lv.15',water:'公會聯合戰 · 水之統治者 Lv.15'}:{}), copy: '複製目前方案' })}${field('length', '我方輪數', temp.length, 1, 20)}</div><p>${script?'本期固定劇本會沿用已驗證回合。':'水王專項支援七輪或八輪。'}新增方案會替換目前草稿，可以復原。複製目前方案會保留原模式和長度。長期保留多個方案，請分別匯出 JSON。</p>`,
+          `<div class="inputs">${txt('name', '方案名', temp.name)}${select('mode', '模式', p.mode, { guild: '公會聯合戰 · 5 × 5', hunt: '魔獸追蹤者 · 3 × 4' })}${select('style', '起始範本', temp.style, { empty: '空白編隊', basic: '練習隊 · 全普攻', demo: '練習隊 · 範例排軸', ...(temp.mode==='guild'&&!pending?script?{script:script.enemy}:{route16:'第 16 套 · 雙 ET · 97 層終爆',singleET:'單 ET · 客棧暖陽 · 水之統治者 Lv.15',water:'公會聯合戰 · 水之統治者 Lv.15'}:{}), copy: '複製目前方案' })}${field('length', '我方輪數', temp.length, 1, 20)}</div><p>${pending?'新首領暫定，目前僅供自由試算。':script?'本期固定劇本會沿用已驗證回合。':'水王專項支援七輪或八輪。'}新增方案會替換目前草稿，可以復原。複製目前方案會保留原模式和長度。長期保留多個方案，請分別匯出 JSON。</p>`,
           '開始排軸'
         );
       case 'settings':
@@ -648,7 +649,7 @@
         style.querySelector('[value="singleET"]')?.remove();
       }else if(script){
         if(!style.querySelector('[value="script"]'))style.add(new Option(script.enemy,'script'));
-      }else if(!style.querySelector('[value="water"]')){
+      }else if(!pending&&!style.querySelector('[value="water"]')){
         style.add(new Option('公會聯合戰 · 水之統治者 Lv.15','water'));
         style.add(new Option('第 16 套 · 雙 ET · 97 層終爆','route16'));
         style.add(new Option('單 ET · 客棧暖陽 · 水之統治者 Lv.15','singleET'));
@@ -677,7 +678,7 @@
     }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'Tide-' + p.name.replace(/[^\p{L}\p{N}_-]/gu, '_') + '.' + extension;
+    a.download = 'solver-' + p.name.replace(/[^\p{L}\p{N}_-]/gu, '_') + '.' + extension;
     document.body.append(a);
     a.click();
     a.remove();

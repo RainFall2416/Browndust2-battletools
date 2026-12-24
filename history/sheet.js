@@ -111,7 +111,7 @@ const TideSheet=(()=>{
         text(pos,x+408,sy+26,21,ink,52,700);
       }
     }
-    text('潮汐    /    '+s.id+'    ·    模擬重播    ·    SP 為預付／開場可用',pad,canvas.height-21,21,sub,1450,600);
+    text('Kazran    /    '+s.id+'    ·    模擬重播    ·    SP 為預付／開場可用',pad,canvas.height-21,21,sub,1450,600);
     return canvas;
   }
   function download(s){
@@ -119,7 +119,7 @@ const TideSheet=(()=>{
       if(!blob){window.alert('圖片建立失敗');return}
       const a=document.createElement('a');
       a.href=URL.createObjectURL(blob);
-      a.download='潮汐-'+s.id+'-裝備與出手順序.png';
+      a.download='solver-'+s.id+'-裝備與出手順序.png';
       a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
     },'image/png');
   }

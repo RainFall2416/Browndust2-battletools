@@ -35,7 +35,7 @@ function log(db,id,file){
       check(nonempty(item.source),'請記錄實測或資料來源');
       if(kind==='traces'){
         fields(item,['source','seed','turns']);
-        check(Number.isInteger(item.seed)&&item.seed>0&&item.seed<=16&&Array.isArray(item.turns)&&item.turns.length>=1&&item.turns.length<=8
+        check(Number.isInteger(item.seed)&&item.seed>0&&item.seed<=16&&Array.isArray(item.turns)&&item.turns.length>=1&&item.turns.length<=20
           &&item.turns.every(r=>Array.isArray(r)&&r.length===6&&r.every(v=>Number.isSafeInteger(v)&&v>=0)),'實測需逐輪記錄 6 個數值');
       }else{
         check(nonempty(item.topic,48),'請指定 topic');
@@ -83,12 +83,12 @@ function summary(db,topic){
 function compile(db,id,file,seal){
   const spec=parse(file);
   check(spec.engine==='fixed-v1','尚無符合機制的引擎。請保留研究資料，先擴充並驗證模型');
-  const {boss,target,benchmark,catalog:version}=spec;
-  check(benchmark===undefined||target===15&&Number.isSafeInteger(benchmark)&&benchmark>=boss.hp&&benchmark<Number.MAX_SAFE_INTEGER,'基準限定 T15，且須為不低於 HP 的總傷害');
+  const {boss,benchmark,catalog:version}=spec;
+  check(benchmark===undefined||Number.isSafeInteger(benchmark)&&benchmark>=boss.hp&&benchmark<Number.MAX_SAFE_INTEGER,'基準須為不低於 HP 的總傷害');
   const cat=catalog(version),pinned={catalog:cat.digest};
   const event={boss,skillIds:[],collection:{atk:0,matk:0,hp:0,prop:0,rate:0},fixedId:id};
   try{require('../../src/runtime.cjs').use(cat.load(event))}finally{cat.db.close()}
-  const seeds=neutral(spec,id);
+  const seeds=neutral(spec,id),target=seeds[0].rounds.length*2-1;
   event.template=seeds[0];
   const m={id,workflow:2,catalog:version,target,engine:'fixed-v1',rule:'fixed',event,
     benchmark:benchmark===undefined?{ref:'kill',total:boss.hp-1}:{ref:'manual',total:benchmark}};
@@ -99,6 +99,7 @@ function compile(db,id,file,seal){
   const units=event.template.units.map(u=>[u.name]);
   const mismatch=expected.find(x=>x.seed>seeds.length);
   if(mismatch)throw Error('存在未納入的實測軸 F'+mismatch.seed);
+  let firstKill;
   for(const [i,p] of seeds.entries()){
     const seed=i+1,{v,total}=simulate(e,p);
     check((!v.kill||v.kill%2===1&&total>=p.hp)&&v.turns.every(t=>t.spent<=t.start&&t.rows.every(r=>r.hp>0&&r.hpAfterHit!==0)),'F'+seed+' 擊殺回合、SP 或生存不符');
@@ -107,7 +108,7 @@ function compile(db,id,file,seal){
     check(!known.has(key),'建檔用排軸重複');known.add(key);
     const ledger=trace(v),tests=expected.filter(x=>x.seed===seed);
     if(!tests.length)missing.push(seed);
-    if(!i)predicted.push(...ledger);
+    if(!i){firstKill=v.kill;predicted.push(...ledger)}
     for(const t of tests){
       const j=ledger.findIndex((r,j)=>!equal(t.turns[j],r));
       if(j!==-1||t.turns.length!==ledger.length){
@@ -123,7 +124,7 @@ function compile(db,id,file,seal){
   const conclusions=Object.fromEntries(groups.filter(g=>g.state==='supported').map(g=>[g.topic,g.remaining[0]]));
   const unresolved=groups.filter(g=>g.state!=='supported'||!Object.hasOwn(spec.conclusions??{},g.topic)||spec.conclusions[g.topic]!==g.remaining[0]);
   const ready=!missing.length&&!diff.length&&!unresolved.length&&equal(conclusions,spec.conclusions??{});
-  const report={season:id,ready,seeds:rows.length,missing,differences:diff.length,first:diff[0],unresolved:unresolved.map(g=>g.topic).slice(0,5)};
+  const report={season:id,horizon:target,kill:firstKill,ready,seeds:rows.length,missing,differences:diff.length,first:diff[0],unresolved:unresolved.map(g=>g.topic).slice(0,5)};
   if(!seal)return {...report,...(!ready?{expectedConclusions:conclusions,firstSeedModel:predicted}:{})};
   check(ready,'建檔未通過，先用 boss-probe 核對實測、技能假說與逐輪差異');
   return {m,pinned,rows,units};

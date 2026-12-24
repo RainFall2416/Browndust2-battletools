@@ -1,3 +1,5 @@
 * text=auto eol=lf
-Tide.html linguist-generated=true
-Tide-History.html linguist-generated=true
+*.cmd text eol=crlf
+solver.html linguist-generated=true
+solver-history.html linguist-generated=true
+solver-failures.html linguist-generated=true

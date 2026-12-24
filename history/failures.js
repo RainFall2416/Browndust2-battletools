@@ -506,7 +506,7 @@
       a.href = URL.createObjectURL(
         new Blob([JSON.stringify({...T.recorded(p),name:(caseId(selected)+' · '+p.name).slice(0,40)}, null, 2)], { type: 'application/json' })
       );
-      a.download = '潮汐-' + caseId(selected) + '-' + p.name + '.json';
+      a.download = 'solver-' + caseId(selected) + '-' + p.name + '.json';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }

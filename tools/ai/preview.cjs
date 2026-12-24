@@ -56,7 +56,7 @@ function run(ctx,cmd,o){
   function verify(r){
     const c=get(db,r.id),{v,p}=verifyPlan(engine(ctx),c,m);
     check(complete(v,p.rounds.length),'候選未通過完整重播');
-    return c;
+    return {c,v};
   }
   if(cmd==='preview-prepare'){
     const pending=transaction(db,()=>{
@@ -86,10 +86,9 @@ function run(ctx,cmd,o){
   check(cmd==='preview-confirm'&&w.stage==='ready'&&o.id&&o.id===w.chosen&&o.revision===w.token,'請先重新準備並核對 F 號與版本');
   const r=leaders(db).find(r=>r.id===o.id);
   check(r,'候選已變更');
-  const c=verify(r);
-  const shorter=m.engine==='water-v1'&&c.kill>13&&db.prepare('SELECT 1 FROM usable_rank WHERE json_extract(family,\'$[0]\')=13').get();
-  const intent={objective:!c.kill||shorter?'kill':'overkill',target:shorter?13:c.target,
-    seed:'R1',group:r.group,gear:shorter?'auto-0-0-0':'locked'};
+  const {c,v}=verify(r);
+  const plan=require('./objective.cjs').next(db,c,v);
+  const intent={...plan,seed:'R1',...(plan.target===c.target?{group:r.group,gear:'locked'}:{gear:'auto-0-0-0'})};
   transaction(db,()=>{
     const now=state(db);
     if(now.stage==='formal'&&now.chosen===o.id&&now.token===o.revision)return;

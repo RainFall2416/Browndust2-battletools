@@ -71,7 +71,7 @@
 
 ### 預演從哪裡開始
 
-1. 按 [從零建檔流程](../skills/tide-add-boss/references/first-encounter.md) 處理研究與實測。探測成功不等於通過人工轉正。
+1. 按 [從零建檔流程](../skills/solver-add-boss/references/first-encounter.md) 處理研究與實測。探測成功不等於通過人工轉正。
 2. 新版 boss-lock 和 season-new 將預演標記寫入首領設定，再用該設定匯入種子。首次開庫跳過歷史自動授獎，後續寫入亦由首領庫攔截。舊有期別遷移時保留正式狀態。
 3. 資料庫統一攔截預演授獎，涵蓋種子、換隊、混軸、挑戰、多核搜尋、重新開庫與重建頁面。F 保留完整結果，R 數量固定為零。預演最佳可以驅動搜尋和理論表，但不能觸發正式破紀錄停機。外部 benchmark 僅供參考，不能占 R1 或假裝已完成本期擊殺。
 
@@ -80,9 +80,9 @@
 尖括號內為待替換的欄位。先核對期別，避免切錯資料庫。
 
 ~~~powershell
-node tools/tide.cjs preview-status --season <期別> --brief
-node tools/tide.cjs preview-prepare --season <期別> --group <同級組>
-node tools/tide.cjs preview-confirm --season <期別> --id <F號> --revision <預覽版本>
+node tools/solver.cjs preview-status --season <期別> --brief
+node tools/solver.cjs preview-prepare --season <期別> --group <同級組>
+node tools/solver.cjs preview-confirm --season <期別> --id <F號> --revision <預覽版本>
 node tools/history.cjs verify --season <期別> --id R1
 node tools/history.cjs build
 node tools/history.cjs check
@@ -99,10 +99,10 @@ node tools/history.cjs check
 ### 操作細節
 
 - `preview-status` 各組的 family 為 [軸長,ET,全致命]。grades 為 [一般基準,武器,毒蛇,手部]。列表用從 0 起算的隊員槽，空陣列代表無 24，數值 24 表示該欄所有可變裝備。group 是給指令使用的同級組碼，畫面上用 F、R 流水號。
-- `preview-prepare` 先讓當期 loop 收尾。回傳 draining 或 pending 時，等該批結束再執行相同指令。每次最多補 512 格。只有 verified 及 revision 同時出現才可確認。取消凍結用 `node tools/tide.cjs preview-resume --season <期別>`。失效標記、恢復或取消準備後須重新取得版本。
-- 轉正回傳 intent，不自行啟動常駐工作。經授權以 `node tools/tide.cjs hunt --season <期別> --target <軸長> --group <組碼> --gear locked --budget 128 --brief` 檢查第一批。單 ET 水王另加 `--et 1`。改為較短軸時使用該長度已驗證的種子，移除長軸的 group 和 locked，不沿用升裝授權。固定劇本不截短。
-- `node tools/tide.cjs theory --season <期別> --id F1 --limit 64 --mask 0` 補算指定有效榜首並讀全 23 的可變部位。省略 limit 只查詢。parts 依序列 [角色槽,部位,裝備索引]，mask 第 k 位為 1 表示第 k 項升至 24。可帶三種件數判斷是否超額，未指定時按來源軸實用件數。reason 代表不能作為完整結果。R16 缺原裝不補算。
-- 每批搜尋後，獨立 Node 程序在搜尋 worker 退出後續算最多 64 格，與主搜尋分時使用 CPU。大量待算時可另執行 `node tools/tide.cjs theory-run --season <期別> --limit 512`，依 pending 決定是否續算。中斷可從上次已提交的區塊繼續。離線頁以最近一次 build 為準，理論明細展開後才解析。
+- `preview-prepare` 先讓當期 loop 收尾。回傳 draining 或 pending 時，等該批結束再執行相同指令。每次最多補 512 格。只有 verified 及 revision 同時出現才可確認。取消凍結用 `node tools/solver.cjs preview-resume --season <期別>`。失效標記、恢復或取消準備後須重新取得版本。
+- 轉正回傳 intent，不自行啟動常駐工作。經授權以 `node tools/solver.cjs hunt --season <期別> --budget 128 --brief` 檢查第一批。共用入口省略 target，會先重播當期有效軸。intent.kill 為 0 先追首殺，否則測 intent.aim 或更早。只有已核對的同級組才能鎖原裝。單 ET 水王另加 `--et 1`。改為較短軸時使用該長度已驗證的種子，移除長軸的 group 和 locked，不沿用升裝授權。固定劇本不截短。
+- `node tools/solver.cjs theory --season <期別> --id F1 --limit 64 --mask 0` 補算指定有效榜首並讀全 23 的可變部位。省略 limit 只查詢。parts 依序列 [角色槽,部位,裝備索引]，mask 第 k 位為 1 表示第 k 項升至 24。可帶三種件數判斷是否超額，未指定時按來源軸實用件數。reason 代表不能作為完整結果。R16 缺原裝不補算。
+- 每批搜尋後，獨立 Node 程序在搜尋 worker 退出後續算最多 64 格，與主搜尋分時使用 CPU。大量待算時可另執行 `node tools/solver.cjs theory-run --season <期別> --limit 512`，依 pending 決定是否續算。中斷可從上次已提交的區塊繼續。離線頁以最近一次 build 為準，理論明細展開後才解析。
 
 ## 六、分階段驗收
 
@@ -119,4 +119,4 @@ node tools/history.cjs check
 - 入庫同一短交易只登記待算工作。獨立程序在搜尋批次之間分塊處理，交易外重播，用短交易提交結果及進度。每格僅存分配、是否合法、原因、擊殺 T、傷害及重播校驗資訊，差額依查詢時計算，依共用來源重建完整軸。理論工作不占正式搜尋的已測指紋、不提前消耗 R/F 編號。
 - 標記失效時，來源不再參與比較、選種、授獎或轉正。共用系列若仍有其他有效來源則保留。取消標記重新計算榜首，不重編號。舊版資料或無法核對的配裝獨立顯示。
 - AI 預設只讀階段、配額、實際分配、同級最佳、差距、理論完成數和下一步。HTML 保持流水號及簡介，預設高亮與最近 2,000 筆。理論明細點開才載入，可依角色與部位查單格，避免整張理論表進入上下文。
-- 所有驗證使用隔離的 `TIDE_STATE` 和 `TIDE_DATA_ROOT`。正式資料只抽樣唯讀核對，不能為驗收而切換當期或將現有 R1～R16 改成預演。提交前核對無本機首領庫、封存、實測與生成頁面。
+- 所有驗證使用隔離的 `SOLVER_STATE` 和 `SOLVER_DATA_ROOT`。正式資料只抽樣唯讀核對，不能為驗收而切換當期或將現有 R1～R16 改成預演。提交前核對無本機首領庫、封存、實測與生成頁面。

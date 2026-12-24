@@ -1,12 +1,13 @@
 {
-  "name": "tide-raid-planner",
+  "name": "kazran-raid-planner",
   "version": "0.3.0",
   "private": true,
   "license": "MIT",
-  "description": "潮汐 · 自由排轴、历代方案演示与逐轮复算",
+  "description": "Kazran · 自由排軸、歷代方案示範與逐輪複算",
   "scripts": {
     "test": "node tools/test.cjs",
-    "tide": "node tools/tide.cjs",
+    "kazran": "node tools/solver.cjs",
+    "solver": "node tools/solver.cjs",
     "verify:season": "node tools/history.cjs verify",
     "history:build": "node tools/history.cjs build",
     "history:check": "node tools/history.cjs check",

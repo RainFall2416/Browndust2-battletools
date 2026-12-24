@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <title>潮汐 · 自由排軸</title>
+    <link rel="icon" type="image/png" href="assets/solver.png" />
+    <title>Kazran · 自由排軸</title>
     <link rel="stylesheet" href="planner.css" />
     <script defer src="src/names.js"></script>
     <script defer src="src/bookdata.js"></script>
@@ -28,16 +29,9 @@
     <header>
       <div class="shell top">
         <div class="brand">
-          <svg width="37" height="37" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-            <path
-              d="M3 16Q12 3 21 12T37 10M3 24Q12 11 21 20T37 18M3 32Q12 19 21 28T37 26"
-              stroke="currentColor"
-              stroke-width="4"
-              stroke-linecap="round"
-            /></svg
-          ><b>潮汐</b><span>TIDE</span>
+          <img src="assets/solver.png" alt="" width="40" height="40" /><b>Kazran</b>
         </div>
-        <nav><strong>自由排軸</strong><a href="Tide-History.html">歷代排軸館</a><a href="Tide-Failures.html">失敗歷史</a><a href="replay.html">專項複算</a></nav>
+        <nav><strong>自由排軸</strong><a href="solver-history.html">歷代排軸館</a><a href="solver-failures.html">失敗歷史</a><a href="replay.html">專項複算</a></nav>
         <div class="tools">
           <button data-act="book">角色與裝備</button>
           <button data-act="help">使用說明</button><button data-act="import">匯入</button

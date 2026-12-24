@@ -5,17 +5,17 @@ const {execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 function sandbox(t){
   // Deliberately no seasons/current, prior boss, historical plans or private fingerprints.
-  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'tide-new-boss-'));
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'solver-new-boss-'));
   t.after(()=>fs.rmSync(folder,{recursive:true,force:true,maxRetries:3}));
   fs.cpSync(path.join(root,'data/catalog'),path.join(folder,'data/catalog'),{recursive:true});
-  const state=path.join(folder,'private/tide');
-  const opts={cwd:root,env:{...process.env,TIDE_DATA_ROOT:folder,TIDE_STATE:state},encoding:'utf8',stdio:'pipe',windowsHide:true};
-  const cli=(args,tool='tide')=>execFileSync(process.execPath,['tools/'+tool+'.cjs',...args.split(' ')],opts);
+  const state=path.join(folder,'private/solver');
+  const opts={cwd:root,env:{...process.env,SOLVER_DATA_ROOT:folder,SOLVER_STATE:state},encoding:'utf8',stdio:'pipe',windowsHide:true};
+  const cli=(args,tool='solver')=>execFileSync(process.execPath,['tools/'+tool+'.cjs',...args.split(' ')],opts);
   const run=(args,tool)=>JSON.parse(cli(args,tool));
   const send=(cmd,value)=>{
     const f=path.join(folder,'in.json');
     fs.writeFileSync(f,JSON.stringify(value));
-    return JSON.parse(execFileSync(process.execPath,['tools/tide.cjs',cmd,'--id',value.id,'--file',f],opts));
+    return JSON.parse(execFileSync(process.execPath,['tools/solver.cjs',cmd,'--id',value.id,'--file',f],opts));
   };
   return {run,cli,send,state,folder};
 }
@@ -99,9 +99,9 @@ test('cold start without a prior boss returns to cheap queries, replay, search, 
   const inverse=run('reverse --id F1 --turn 5 --damage 2976 --sp 1 --budget 32');
   assert(inverse.met&&inverse.at.turn===5&&run('verify --id '+inverse.id,'history').ok);
   assert(run('verify','history').plans>=4);
-  assert(run('check','history')['Tide-Failures.html']>0);
-  assert(cli('--check','build').includes('Tide.html'));
-  for(const name of ['Tide.html','Tide-History.html','Tide-Failures.html']){
+  assert(run('check','history')['solver-failures.html']>0);
+  assert(cli('--check','build').includes('solver.html'));
+  for(const name of ['solver.html','solver-history.html','solver-failures.html']){
     const html=fs.readFileSync(path.join(folder,name),'utf8');
     assert(html.includes('測試王')&&!html.includes('LONG_PRIVATE_NOTE'));
   }
@@ -226,7 +226,7 @@ test('fixed rosters enumerate each output slot, resume unfinished masks and guar
     assert.deepEqual(batch.loadout.used,[1,2,1]);
     assert(run('verify --id '+batch.best,'history').ok);
     run('theory-run --season '+id+' --limit 1');
-    assert(run('check','history')['Tide-Failures.html']>0);
+    assert(run('check','history')['solver-failures.html']>0);
     const groups=run('preview-status --season '+id).groups;
     assert.equal(groups.length,2);
     assert.throws(()=>run('preview-prepare --season '+id));
@@ -240,13 +240,102 @@ test('fixed rosters enumerate each output slot, resume unfinished masks and guar
     assert.notEqual(next.revision,r.revision);
     const ack=run('preview-confirm --season '+id+' --id '+next.id+' --revision '+next.revision);
     assert.equal(ack.intent.objective,'kill');
-    const resumed=run('loop --season '+id+' --target 13 --gear locked --group '+next.group+' --workers 2 --budget 32 --batches 1');
-    assert.equal(resumed.batches,1);
+    const resumed=run('loop --season '+id+' --workers 2 --budget 32 --batches 1');
+    assert.deepEqual([resumed.objective,resumed.kill,resumed.aim,resumed.batches],['kill',0,13,1]);
     assert.deepEqual(resumed.loadout.used,[1,2,1]);
     assert.equal(run('success','history').current,null);
     assert(run('verify --id R1','history').ok);
     assert.equal(run('number --id '+next.id,'history').id,'R1');
-    assert(run('check','history')['Tide-History.html']>0);
-    assert(fs.readFileSync(path.join(folder,'Tide-History.html'),'utf8').includes('已轉 R1'));
+    assert(run('check','history')['solver-history.html']>0);
+    assert(fs.readFileSync(path.join(folder,'solver-history.html'),'utf8').includes('已轉 R1'));
   }
+});
+
+test('unconfigured turns follow the replay, including a shorter win on the same script',t=>{
+  const {run,send}=sandbox(t);
+  const id='auto-turn',spec=model(id);
+  delete spec.target;
+  spec.rounds.length=5;
+  spec.rounds.at(-1).incoming=0;
+  spec.boss.hp=4600;
+  run('boss-init --id '+id);
+  assert.throws(()=>send('boss-probe',{...spec,target:13}),/長度不符/);
+  const probe=send('boss-probe',spec);
+  assert.deepEqual([probe.horizon,probe.kill],[9,9]);
+  send('boss-log',{id,traces:[{...trace,turns:probe.firstSeedModel}]});
+  send('boss-lock',spec);
+  run('season-activate --id '+id);
+  const ready=run('preview-prepare --season '+id);
+  const {intent}=run('preview-confirm --season '+id+' --id F1 --revision '+ready.revision);
+  assert.deepEqual([intent.target,intent.kill,intent.aim,intent.gear],[9,9,7,'locked']);
+  const loop=run('loop --workers 2 --budget 32 --batches 1');
+  assert.deepEqual([loop.target,loop.last.turn,loop.gear,loop.batches],[9,7,'locked',1]);
+  assert.equal(loop.kill,run('success','history').current.turn);
+  assert.equal(loop.aim,loop.kill===1?null:loop.kill-2);
+  assert.equal(run('loop-status --target 9 --brief').loops[0].aim,loop.aim);
+  assert(run('verify --id R1','history').ok);
+});
+
+test('the earliest possible win never starts a pointless automatic search',t=>{
+  const {run,send}=sandbox(t);
+  const id='first-turn',spec=model(id);
+  delete spec.target;
+  spec.rounds.push(...spec.rounds.slice(0,3));
+  spec.boss.hp=500;
+  run('boss-init --id '+id);
+  const probe=send('boss-probe',spec);
+  assert.deepEqual([probe.horizon,probe.kill],[19,1]);
+  send('boss-log',{id,traces:[{...trace,turns:probe.firstSeedModel}]});
+  send('boss-lock',spec);
+  run('season-activate --id '+id);
+  const r=run('loop --batches 1');
+  assert.deepEqual([r.state,r.aim,r.computed],['minimum',null,0]);
+  assert.equal(run('hunt --brief').state,'minimum');
+  assert.equal(run('solve --budget 8').state,'minimum');
+  assert.equal(run('success','history').newWins,0);
+});
+
+test('archive before the new boss is known, then activate only after verification',t=>{
+  const {run,send,folder,cli,state}=sandbox(t);
+  function prepare(id){
+    const spec=model(id);
+    delete spec.target;
+    send('boss-log',{id,traces:[trace]});
+    send('boss-lock',spec);
+  }
+  run('boss-init --id old-01');
+  prepare('old-01');
+  run('season-activate --id old-01');
+  const pages=['solver.html','solver-history.html','solver-failures.html'];
+  const original=pages.map(name=>fs.readFileSync(path.join(folder,name)));
+  for(const page of original){
+    assert(page.includes('<title>Kazran · '));
+    assert(page.includes('href="data:image/png;base64,'));
+    assert(page.includes('src="data:image/png;base64,'));
+    assert(!page.includes('__ICON__'));
+  }
+  run('boss-init --id pending-01');
+  assert.throws(()=>run('season-archive --season other --id pending-01'));
+  const archived=run('season-archive --season old-01 --id pending-01');
+  assert.equal(archived.archived,'old-01');
+  const status=run('status');
+  assert.match(cli('monitor'),/暫定/);
+  assert.deepEqual([status.season,status.stage,status.boss,status.attribute],['pending-01','research',null,null]);
+  assert.equal(status.next,'node tools/solver.cjs boss-gaps --id pending-01');
+  assert.equal(run('boss-gaps --id pending-01').topics,0);
+  assert.deepEqual(run('loop-status --brief').loops,[]);
+  assert.throws(()=>run('hunt --budget 16'),/尚未啟用/);
+  assert.throws(()=>cli('start --workers 1','solver'),/暫定/);
+  assert.throws(()=>run('season-activate --id pending-01'));
+  assert(run('verify --season old-01 --id F1','history').ok);
+  assert.throws(()=>run('invalidate --season old-01 --id F1','history'),/唯讀/);
+  const prev=path.join(state,'archive','old-01');
+  pages.forEach((name,i)=>assert.deepEqual(fs.readFileSync(path.join(prev,name)),original[i]));
+  assert(!fs.readFileSync(path.join(folder,'src/bookdata.js'),'utf8').includes('測試王'));
+  assert(cli('--check','build').includes('solver.html'));
+  prepare('pending-01');
+  assert.equal(run('status').stage,'locked');
+  assert.equal(run('season-activate --id pending-01').active,'pending-01');
+  assert.equal(run('status').stage,'preview');
+  assert(run('verify --season old-01 --id F1','history').ok);
 });

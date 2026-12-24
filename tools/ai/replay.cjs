@@ -1,4 +1,5 @@
 'use strict';
+const water=require('./water-season.cjs');
 const {isDeepStrictEqual:equal}=require('node:util');
 const {check,json}=require('./catalog.cjs');
 const {exact,inputKey,goal}=require('./store.cjs');
@@ -27,7 +28,7 @@ function verifyPlan(e,c,m){
 }
 function screenScore(z,target){
   if(z.kill&&z.kill<target)return z.total;
-  if(target===13)return z.d13;
+  if(target===water.short)return z.d13;
   // Water's raw T15 sum includes the enemy pulse after the last allied
   // action. Fixed scripts already expose the allied total and have no trace.
   return z.total-(z.trace?.at(-1)?.enemyTick??0);

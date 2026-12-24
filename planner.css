@@ -170,16 +170,10 @@ nav {
 }
 .brand b {
   font-size: 23px;
-  letter-spacing: 2px;
+  letter-spacing: 0.02em;
 }
-.brand svg,
-.brand span {
-  color: var(--mint);
-}
-.brand span {
-  font-size: 11px;
-  letter-spacing: 3px;
-  font-weight: 750;
+.brand img {
+  flex-shrink: 0;
 }
 nav {
   margin-right: auto;

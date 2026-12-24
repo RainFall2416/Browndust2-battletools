@@ -2,6 +2,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {root,active,home,archived,seasonDir,read,parse,hash,json,check,safe,catalog,database,transaction}=require('./catalog.cjs');
+const water=require('./water-season.cjs');
 const files=['season.json','representatives.json','loadouts.json','plans.jsonl'];
 const engineFiles=['battle','book','names','planner','squad','sixteen','teams','axis','raid15','raid13','raid-rules','raid-202612-water'].map(n=>'src/'+n+'.js')
   .concat('src/runtime.cjs','tools/raid-search.cjs','tools/raid-review.cjs','history/data.js','history/core.js',
@@ -15,6 +16,11 @@ const extractedRules=new Map([
   // fixed-v1
   ['a14e030d53df8b9b94b75bda797fe006854b5a33f9f7167107dce69091219602',
    '68333000967b976cd7e1b4113a16c66ad5ec37e63bf93ce420fe2c7e5202508f'],
+  // Only fixed-v1 profile validation changed. The replay codec is unchanged.
+  ['68333000967b976cd7e1b4113a16c66ad5ec37e63bf93ce420fe2c7e5202508f',
+   '18bbf41d8d688809c173a608376665fac9f74ac7f8557ff9c4c03c4dd6c5f32a'],
+  ['6ae0d33de6e096f53af4d0e074c581218802456f294da99a98626a4597c1bbec',
+   'f54476e4a9025a094513814420c5165f71fe7a03574891e0dbac77dff58d76f0'],
   // single24
   ['f15fc92839dcdd7eb7b8fa4970d67d1d3246ee30a4a89481302d34067711315c',
    'a76c020c510003c4a7fd6ce7a4a65ba215bddbb406768809a289174ebb5db575'],
@@ -26,7 +32,8 @@ const extractedRules=new Map([
    '70390d4535941d6cee5255fe7532208fa9de3e07cda0de3b76fe64b560c86d51'],
 ]);
 function matchesLock(actual,pinned){
-  if(extractedRules.has(pinned.engine)&&extractedRules.get(pinned.engine)===actual.engine)
+  const reviewed=extractedRules.get(pinned.engine);
+  if(reviewed&&(reviewed===actual.engine||extractedRules.get(reviewed)===actual.engine))
     actual={...actual,engine:pinned.engine};
   return json(actual)===json(pinned);
 }
@@ -113,19 +120,23 @@ function indexHistory(db,dir,scope,manifest){
   db.prepare('INSERT INTO meta VALUES(?)').run(scope);
 }
 function goal(m,target){
-  check(target===13||target===15,'目標只支援 13 或 15');
   if(m.engine==='fixed-v1')check(m.target===target,'本期尚未驗證這個目標');
-  return m.workflow===2||target===13?m.event.boss.hp:m.benchmark.total+1;
+  else check(m.engine==='water-v1'&&(target===water.short||target===water.long),'本期尚未驗證這個目標');
+  return m.workflow===2||target===water.short?m.event.boss.hp:m.benchmark.total+1;
 }
-function open(id,verify=false){
+function open(id,verify=false,readOnly=false){
   const dir=seasonDir(id);
+  if(dir===active){
+    const p=require('./catalog.cjs').pendingStatus();
+    check(!p,'本期首領暫定，尚未啟用求解器。'+p?.next);
+  }
   check(fs.existsSync(path.join(dir,'season.json')),'無已驗證的首領設定，建檔中請用 boss-gaps --id '+id);
   const m=parse(path.join(dir,'season.json'));
   check(((m.engine==='water-v1'&&m.rule==='carry71')||(m.engine==='fixed-v1'&&m.rule==='fixed'))&&(!id||id===m.id),'不支援的期別、引擎或規則');
   const pinned=parse(path.join(dir,'lock.json'));
   const scope=hash(pinned);
   const folder=dir===active?home('current',m.id):path.dirname(dir);
-  const frozen=folder===archived(m.id);
+  const frozen=readOnly||folder===archived(m.id);
   const file=path.join(folder,'boss.sqlite');
   check(dir!==active||!fs.existsSync(archived(m.id)),'此期別已封存，請用 season-activate 回復或指定新的期別 ID');
   const db=database(file,frozen);
@@ -182,8 +193,9 @@ function seed(db,id){
 }
 function best(db,m,{target,tier,et,crit,limit=3}){
   const fixed=m.engine==='fixed-v1';
-  check([13,15].includes(target)&&(fixed?et===0&&target===m.target:[1,2].includes(et))&&[0,1].includes(crit)&&Number.isInteger(limit)&&limit>0&&limit<=16,'請確認 target/et/crit/limit');
-  const all=tier==='all24'&&m.id==='water-001'&&target===13;
+  goal(m,target);
+  check((fixed?et===0&&target===m.target:[1,2].includes(et))&&[0,1].includes(crit)&&Number.isInteger(limit)&&limit>0&&limit<=16,'請確認 target/et/crit/limit');
+  const all=tier==='all24'&&m.id==='water-001'&&target===water.short;
   const inv=require('./inventory.cjs'),auto=inv.automatic(tier);
   check(auto|| (fixed?tier==='fixed':all||auto||['standard','weapon','gloves','both','crossWG','crossGW','partial','custom','primary','main24'].includes(tier)),'配裝類型不明');
   if(auto&&!inv.available(db))return [];

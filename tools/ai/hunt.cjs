@@ -1,4 +1,5 @@
 'use strict';
+const water=require('./water-season.cjs');
 const {randomInt}=require('node:crypto');
 const {check,hash,read}=require('./catalog.cjs');
 const {get,engine,seed}=require('./store.cjs');
@@ -15,7 +16,7 @@ function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
   const input=requested.map(id=>seed(db,id));
   const resolved=require('./gear.cjs').resolve(ctx,target,record,gear,input[0]);
   const {bound,mode}=resolved;
-  const original=target===15?'weapon':'both';
+  const original=target===water.long?'weapon':'both';
   let tier=resolved.tier;
   const auto=inventory.automatic(mode);
   check(bound||auto||tier==='primary'||tier==='main24'||!m.refinement&&(tier===original||tier==='custom'||mode==='original'),'請選本期預設配裝或同條件原軸');
@@ -36,14 +37,14 @@ function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
     AND exact NOT IN (SELECT exact FROM excluded_input) ORDER BY total DESC,rowid`)
     .all(groups||0,m.rule,target,tier,et).map(r=>({...r,damage:JSON.parse(r.damage)}));
   // Include challenge-only replays even when they never entered the leaderboard.
-  if(target===13)for(const {record} of db.prepare("SELECT record FROM trials_t13 WHERE json_extract(record,'$.exact') NOT IN (SELECT exact FROM excluded_input)").iterate()){
+  if(target===water.short)for(const {record} of db.prepare("SELECT record FROM trials_t13 WHERE json_extract(record,'$.exact') NOT IN (SELECT exact FROM excluded_input)").iterate()){
     const c=JSON.parse(record);
     if(fits(c))candidates.push({id:c.id,total:c.total,kill:c.kill,damage:c.damage,exact:c.exact,units:groups&&JSON.stringify(c.data.units)});
   }
   check(candidates.length,'本期無可用種子');
   candidates.sort((a,b)=>(a.kill||99)-(b.kill||99)||b.total-a.total);
   let lock=all?allGrades:undefined;
-  if(target===15||bound||auto||ctx.group){
+  if(target===water.long||bound||auto||ctx.group){
     // Resolve the grade view once, not one UNION / trial JSON scan per seed.
     const grades=new Map(db.prepare('SELECT uid id,pool grades FROM ranked').all().map(r=>[r.id,r.grades]));
     const key=id=>grades.get(id);
@@ -55,7 +56,7 @@ function selection(ctx,et,requested,groups,target,record,readonly=false,gear){
   }
   return {candidates,leader:candidates[0],input,tier,lock,prepared,gear:mode};
 }
-function pool(ctx,et,stream,requested,focus,groups,offset=0,target=13,record,requestedGear){
+function pool(ctx,et,stream,requested,focus,groups,offset=0,target,record,requestedGear){
   const {db}=ctx;
   const {candidates,leader,input,tier,lock,prepared,gear}=selection(ctx,et,requested,groups,target,record,false,requestedGear);
   const trend=require('./trend.cjs').begin(db,{target,et,tier,grades:lock},leader);
@@ -148,13 +149,14 @@ function split(n,total){
 async function hunt(ctx,o){
   const started=performance.now();
   check(o.phase===undefined||phases.includes(o.phase),'phase 請用 local、splice、burst 或 range');
-  const {target=13,budget=300000,workers=Math.min(require('node:os').availableParallelism(),budget>=40000?4:2),et=2,seeds=[],random=randomInt(0x100000000)}=o;
+  const {target:specified,budget=300000,workers=Math.min(require('node:os').availableParallelism(),budget>=40000?4:2),et=2,seeds=[],random=randomInt(0x100000000)}=o;
   if(ctx.m.engine==='fixed-v1')return require('./fixed-search.cjs').hunt(ctx,o);
-  check(target===13||target===15,'hunt 支援 T13、T15');
+  const target=specified??(seeds.length?seed(ctx.db,seeds[0]).target:require('./objective.cjs').automatic(ctx).target);
+  require('./store.cjs').goal(ctx.m,target);
   ctx.group=o.group;
   const record=require('./competition.cjs').record(ctx,target,o.group);
-  check(target!==15||!record||record.turn>=15||record.pool,'已取得較短回合，停止搜尋 T15 溢傷');
-  check(target===13||o.groups===undefined,'失敗分組僅適用 T13');
+  check(target!==water.long||!record||record.turn>=water.long||record.pool,'已取得較短回合，停止搜尋 T15 溢傷');
+  check(target===water.short||o.groups===undefined,'失敗分組僅適用 T13');
   check(et===1||et===2,'ET 只可為 1 或 2');
   check(random>=0&&random<=0xffffffff&&Number.isInteger(random),'random 超出範圍');
   check(Number.isInteger(workers)&&workers>=1&&workers<=24,'workers 範圍 1～24');
@@ -180,7 +182,7 @@ async function hunt(ctx,o){
   const inspect=id=>require('./gear.cjs').inspect(engine(ctx),seed(db,id),gear);
   for(const a of anchors)inspect(a.id);
   const stats={};
-  const results=await solve(ctx,{stats,seeds:anchors.map(c=>c.id),mode:'auto',workers,budget,random,policies,budgets,gear});
+  const results=await solve(ctx,{stats,aim:o.aim,seeds:anchors.map(c=>c.id),mode:'auto',workers,budget,random,policies,budgets,gear});
   const sum=k=>results.reduce((n,r)=>n+r[k],0);
   const best=results[0],hits=sum('hits'),blocked=sum('blocked');
   const improved=results.find(r=>r.verified);
@@ -198,8 +200,8 @@ async function hunt(ctx,o){
   const efficiency={elapsedMs,perSec:Math.round(computed*1000/elapsedMs),
     verifiedPerMillion:computed?Math.round(sum('verified')*1e6/computed):null,
     fronts,weights:o.phase?undefined:weights,counts};
-  return {random,tier,gear,loadout:inspect(best.best),leader:label(progress.improved?best.best:global),
-    efficiency,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===15?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
+  return {random,tier,gear,kill:best.kill,loadout:inspect(best.best),leader:label(progress.improved?best.best:global),
+    efficiency,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===water.long?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
       anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed,duplicates:sum('duplicates'),merged,
     hits,blocked,probes:sum('probes'),switches:sum('switches'),grafts:sum('grafts'),
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),
@@ -207,6 +209,6 @@ async function hunt(ctx,o){
     ...(improved?{changed:[label(improved.seed),label(improved.best)]}:{}),
     best:label(best.best),effects:best.effects,gap:best.kill&&best.kill<(record?.turn??target)?hp-best.total:goal-best.total,
     gain:leader.kill&&leader.kill!==best.kill?0:Math.max(0,best.total-leader.total),
-    ...(best.kill?{kill:best.kill}:{}),record:results.find(r=>r.record)?.record,won:results.some(r=>r.won)};
+    record:results.find(r=>r.record)?.record,won:results.some(r=>r.won)};
 }
 module.exports={hunt,selection};

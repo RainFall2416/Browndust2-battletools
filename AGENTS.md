@@ -1,46 +1,50 @@
-# 潮汐 AI 排軸入口
+# Kazran AI 排軸入口
 
-新期建檔、預演轉正及理論配裝查詢先讀[操作指南](docs/gear-records-preview.md)。根目錄使用 Node.js 24，下列短命令省略 `node tools/tide.cjs`。
+新期建檔、預演轉正及理論配裝查詢先讀[操作指南](docs/gear-records-preview.md)。根目錄使用 Node.js 24，下列短命令省略 `node tools/solver.cjs`。
 
 ## 先確認期別與階段
 
+先查 `status`。若 `pending:true`，依 next 進入當期草稿。新首領名稱與屬性欄位為 null 代表尚未確認，不得推定為無屬性，不填 T、HP、技能、門檻或隊伍。暫定期禁止啟動搜尋。已建立的草稿直接用 `boss-gaps --id 期別`，勿重建。建檔、實測及鎖定後才可依指示啟用預演。封存期別用 `node tools/history.cjs verify --season water-001 --id R16` 等指令唯讀核對。
+
+**共用流程不指定 T。** 新王按實測填完整 rounds。啟動先重播有效 R，沒有完整 R 才用本期有效 F。target 是劇本長度，kill 是起點實際擊殺回合，aim 是下一個測試上限。kill 為 0 先追首殺，擊殺後測上一個我方回合或更早。允許跳過多輪。hunt 的 met 代表是否達到本次回合目標，won 表示有新紀錄。同回合刷新不代表縮短。正式 loop 會在同一劇本內重播新紀錄並更新 aim，首輪擊殺即停。跨劇本需重新取得工作，先檢查 next 與 loop-status。不得自行截短劇本或從外期補動作。T13、T15 只屬於 202612 水會戰王專項。
+
 - 先看 `status` 及 `loop-status --brief`。舊正式期別保留歷史。新建或復刻從 `preview` 開始，啟用期別不會轉正。研究候選 P 不能直接升 R。
-- 預演先小批 `hunt --season ID --target 13 --workers 2 --budget 128 --brief`，目標依已驗證劇本調整。每筆通過完整核對的結果都保留 F，包含擊殺與沒有改善的軸，成本較正式搜尋高。多次測試用 `preview-status --season ID --brief` 查各組，勿讀全庫。
+- 預演先小批 `hunt --season ID --workers 2 --budget 128 --brief`。每筆通過完整核對的結果都保留 F，包含擊殺與沒有改善的軸，成本較正式搜尋高。多次測試用 `preview-status --season ID --brief` 查各組，勿讀全庫。
 - 只有明確要求準備或轉正才執行 `preview-prepare --season ID --group 組碼`。該期會停止接新批。若有 pending，等寫入完成後重查。未獲明確轉正指示就停在預覽。取消準備用 `preview-resume --season ID`，不自動重開搜尋。
-- 使用者確認該期及該組後，原樣帶入 `preview-confirm --season ID --id F號 --revision 版本`。只產生 R1。用 `node tools/history.cjs verify --season ID --id R1` 和原 F 核對。已啟用該期才 build、check。intent 是續搜建議，僅在獲授權時執行。未擊殺 R1 只作開發基準，以原配裝追首殺。已擊殺先查可用短 T，無短 T 才鎖裝刷溢傷。多組用 `hunt --group 組碼 --gear locked`，目標填軸長。固定劇本只支援模型指定長度，勿附水王專用參數。
+- 使用者確認該期及該組後，原樣帶入 `preview-confirm --season ID --id F號 --revision 版本`。只產生 R1。用 `node tools/history.cjs verify --season ID --id R1` 和原 F 核對。已啟用該期才 build、check。intent 是續搜建議，僅在獲授權時執行。未擊殺 R1 只作開發基準，以原配裝追首殺。已擊殺繼續縮短，未獲指示不切換刷溢傷。多組用 `hunt --group 組碼 --gear locked`。固定劇本只支援模型指定長度，勿附水王專用參數。
 - 同級依軸長、ET、致命模式及每個隊員槽的實際分配區分。相同件數可能屬於不同組。用 `node tools/history.cjs success` 查 byTurn。最快 T 有多組時 current 不給跨組最高傷害。用 `theory --id F號` 查該軸，`--mask 0` 查一格，`--limit 64` 補算可重建的 R 或該組最佳 F。缺格待比。勿把理論值當實際紀錄、可用種子或升裝授權。
 
 ## 啟動求解器前先套用
 
-先執行 `node tools/tide.cjs status` 和 `node tools/tide.cjs loop-status --brief`。**所有支援引擎的新搜尋，沒有給 24 分件數的部位一律 23。** 純輔助的魔獸裝固定，不占額度。一般盔甲與頭盔維持 23。升裝須由使用者明確授權縮短回合，停滯時不得自行增加。
+先執行 `node tools/solver.cjs status` 和 `node tools/solver.cjs loop-status --brief`。**所有支援引擎的新搜尋，沒有給 24 分件數的部位一律 23。** 純輔助的魔獸裝固定，不占額度。一般盔甲與頭盔維持 23。升裝須由使用者明確授權縮短回合，停滯時不得自行增加。
 
 按使用者給的上限輸入 `--weapon24 N`（武器）、`--ring24 N`（毒蛇之手）、`--gloves24 N`（手部），各 0～7，不指定即 0。不用指定輸出角色、格號或人數。三個數字順序固定為武器／毒蛇／手部。適用 water-v1 與 fixed-v1。舊模式只供原期別復現。
 
 | 使用者要求 | 新搜尋指令範例 |
 |---|---|
-| 沒給裝備 | `hunt --target 13 --budget 12000 --brief` |
-| 一件武器、兩件毒蛇，手部全 23 | `hunt --target 13 --weapon24 1 --ring24 2 --budget 12000 --brief` |
-| 各兩件，交由求解器決定分配 | `hunt --target 13 --weapon24 2 --ring24 2 --gloves24 2 --budget 12000 --brief` |
-| 同回合刷新完整紀錄 | `hunt --target 15 --gear locked --budget 12000 --brief` |
+| 沒給裝備 | `hunt --budget 12000 --brief` |
+| 一件武器、兩件毒蛇，手部全 23 | `hunt --weapon24 1 --ring24 2 --budget 12000 --brief` |
+| 各兩件，交由求解器決定分配 | `hunt --weapon24 2 --ring24 2 --gloves24 2 --budget 12000 --brief` |
+| 同回合刷新完整紀錄 | `hunt --target 已核對軸長 --gear locked --budget 12000 --brief` |
 
 首次按陣容用 23 分重播。能穿裝備且直接傷害占可穿裝備隊員合計至少 1% 者列入輸出，排除 ET。只提升實際穿戴的對應部位，毒蛇額度不能用在其他飾品。件數不夠時會比較隊伍結算，優先較早擊殺，再比傷害。換隊時重算。每種額度獨立選種和計算停滯，相同實際輸入共用去重指紋與重播。查榜 `best` 帶同樣件數，未初始化的組合可能空白。`solve`、`challenge` 自動選種也支援件數。原軸續搜保留原裝，別將舊 seeds 混入新配額。
 
-**驗收** 核對原線。若正在執行且授權切換，先 `loop-stop --target 13`，等 running=false。把件數實際寫入啟動命令，含實驗後恢復。從 `loop-status --target 13 --brief` 確認 workers、gear、loadout。例 `auto-2-2-2` 的 limits 應為 [2,2,2]，used 為實際使用量，outputs 是輸出人數，actors 列出各人分數。有剩餘件數時核對是否有足夠輸出及適用裝備。首批後再看完整狀態的 last.workers、last.best 並核對重播。僅有 PID、status.grades 或 tier 不能證明設定生效。條件不符先停本線，禁止自行降回預設。手動 reverse、explore 用該線的 leader 或 last.best 及相同件數。
+**驗收** 核對原線。若正在執行且授權切換，單線先 `loop-stop`，等 running=false。把件數實際寫入啟動命令，含實驗後恢復。從 `loop-status --brief` 確認 workers、gear、loadout。例 `auto-2-2-2` 的 limits 應為 [2,2,2]，used 為實際使用量，outputs 是輸出人數，actors 列出各人分數。有剩餘件數時核對是否有足夠輸出及適用裝備。首批後再看完整狀態的 last.workers、last.best 並核對重播。僅有 PID、status.grades 或 tier 不能證明設定生效。條件不符先停本線，禁止自行降回預設。手動 reverse、explore 用該線的 leader 或 last.best 及相同件數。
 
 完整同回合紀錄自動鎖原裝。R16 只有面板，無法還原裝備。原有明確指定的 `--gear ring24`、`main24`、`all24` 保留供復現舊模式，不能混用件數。舊 all24 固定第 7、8 格，按件模式會自行判斷輸出。
 
-根目錄、Node.js 24。先 `node tools/tide.cjs status`，下文省略 `node tools/tide.cjs`。全新或技能未知的王先讀 [建檔技能](skills/tide-add-boss/SKILL.md)，從 `boss-init --id 新ID` 開始。只模擬，不操作遊戲。AI 選目標、假設與預算；本機負責組裝、去重、驗證、入庫與離線頁。只讀單行摘要，勿掃 JSON、HTML、整庫或逐軸呼叫。重查 status、progress、cause、constraint、reverse、explore 可加 `--since 上次cursor`。
+根目錄、Node.js 24。先 `node tools/solver.cjs status`，下文省略 `node tools/solver.cjs`。全新或技能未知的王先讀 [建檔技能](skills/solver-add-boss/SKILL.md)，從 `boss-init --id 新ID` 開始。只模擬，不操作遊戲。AI 選目標、假設與預算；本機負責組裝、去重、驗證、入庫與離線頁。只讀單行摘要，勿掃 JSON、HTML、整庫或逐軸呼叫。重查 status、progress、cause、constraint、reverse、explore 可加 `--since 上次cursor`。
 
 ## 省 Token 的決策流程
 
-- 監看本線先用 `loop-status --target 13 --brief`（或 15），下次加 `--since 上次cursor`。unchanged 就不展開。next 是建議，monitor 讓本機續算，stopped 先查停機原因，inspect 看完整錯誤。不要為讀摘要喚起第二個搜尋。只在需要查 PID、各策略統計、配裝或異常時移除 `--brief`。
-- 短測先用 `hunt --target 13 --budget 12000 --brief`。best 對應 batchGap，gap 與 improved 以相同條件的全期最佳為準。正式搜尋的 verified 計通過重播的局部改善，預演計所有通過重播的結果。T15 同級有完整紀錄時 gap 以嚴格超越該紀錄為準。預設自動分配，測單一假設才加 `--phase local`、`splice`、`burst` 或 `range`，分別偏重微調、拼接、爆發轉移、廣域變異。phase 控制搜尋模式，仍有共用的起始片段與擾動。
+- 監看本線先用 `loop-status --brief`，多線才加 `--target 當季工作軸長`，下次加 `--since 上次cursor`。unchanged 就不展開。next 是建議，monitor 讓本機續算，stopped 先查停機原因，inspect 看完整錯誤。不要為讀摘要喚起第二個搜尋。只在需要查 PID、各策略統計、配裝或異常時移除 `--brief`。
+- 短測先用 `hunt --budget 12000 --brief`。best 對應 batchGap，gap 與 improved 以相同條件的全期最佳為準。正式搜尋的 verified 計通過重播的局部改善，預演計所有通過重播的結果。T15 同級有完整紀錄時 gap 以嚴格超越該紀錄為準。預設自動分配，測單一假設才加 `--phase local`、`splice`、`burst` 或 `range`，分別偏重微調、拼接、爆發轉移、廣域變異。phase 控制搜尋模式，仍有共用的起始片段與擾動。
 - 需要推演時先用 `cause --brief --id 本期有效編號`。up 是可能改善的改動，risk 是更動後損失大的操作，trade 是換取餘 SP 的代價，blocked 是常見失敗原因。缺欄表示沒有對應樣本。保留 risk，先試 up，再評估 trade。若 next 提示 constraint、explore、mix，先看原因與候選編號，依下表調整。實驗前先按下方規範停本線。
-- **202612水會戰王**（`water-001`）當季繼續用 `water-v1`。T13 與 T15 共用 `src/raid15.js` 快算，`src/raid13.js` 負責舊短軸重播。換季將兩支與 `src/raid-202612-water.js` 視為歸檔版本，保持重播入口可用。先驗證 `src/raid-rules.js` 中可沿用的共用規則與現有模型。若無適用模型，另建當季專屬引擎，勿覆寫舊腳本。
+- **202612水會戰王**（`water-001`）已封存，保留 `water-v1` 重播。T13 與 T15 共用 `src/raid15.js` 快算，`src/raid13.js` 負責舊短軸重播。換季將兩支與 `src/raid-202612-water.js` 視為歸檔版本，保持重播入口可用。先驗證 `src/raid-rules.js` 中可沿用的共用規則與現有模型。若無適用模型，另建當季專屬引擎，勿覆寫舊腳本。
 
 ## 先選一條指令
 
-當期 202612水會戰王預設 T13、雙 ET、全致命。可加 `--target 15` 或 `--et 1`。下列 ID 僅示範 water-001，換季用本期有效 ID。前四條省略 `--id` 自動選種，細節見 [戰術分析](README.md#戰術分析)。
+已封存的 202612水會戰王使用雙 ET、全致命。可加 `--target 15` 或 `--et 1`。下列 ID 僅示範 water-001，換季用本期有效 ID。前四條省略 `--id` 自動選種，細節見 [戰術分析](README.md#戰術分析)。
 
 | 目的 | 指令 | 只看這些 |
 |---|---|---|
@@ -62,13 +66,17 @@
 
 ## 跑到達標
 
+Windows 可直接用 `node tools/solver.cjs start --season 期別 --workers 8 --budget 400000` 在背景啟動，此命令已自行分離程序，勿再包一層 Start-Process。使用者雙擊的「啟動求解器.cmd」與「關閉求解器.cmd」使用相同控制器。用 `node tools/solver.cjs stop --season 期別` 等本批收尾，未授權全部停止時勿加 --all。預演預設一小批，只有明確要求持續預演才加 --continuous。AI 監看仍用 `node tools/solver.cjs loop-status --brief`。
+
+### 202612 水會戰王指定雙線時才使用以下範例
+
 每聊天室只管一個目標。先 `loop-status`，已 running 就追蹤。未啟動才在根目錄用 PowerShell 啟動對應 **一條**，不指定 batches，不逐批呼叫：
 
 ```powershell
-Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 15 --workers 16 --budget 300000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
-Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --workers 8 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
+Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/solver.cjs loop --season water-001 --target 15 --workers 16 --budget 300000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
+Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/solver.cjs loop --season water-001 --target 13 --workers 8 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
 # 已授權武器、毒蛇、手部各兩件 24，16 worker，取代上方的 T13 指令
-Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.cjs loop --season water-001 --target 13 --weapon24 2 --ring24 2 --gloves24 2 --workers 16 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
+Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/solver.cjs loop --season water-001 --target 13 --weapon24 2 --ring24 2 --gloves24 2 --workers 16 --budget 400000' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
 ```
 
 - 低頻核對 running、batches、busyRetries、expired、實算增量和全期 trend。jobs、pending 可為進行中工作。自動選種在 T5、T7、T9、T11 比較累積傷害、下一輪 SP、存活與冷卻，保留互有優勢的種子。指定 seeds 或 groups 尊重原選種。連兩批未突破提高拼接、爆發與廣域探索占比，同條件依歷批驗證收益調整各模式預算。換組後 last.gap、gain 或新增 F 不能代替全期 improved。重查用 `loop-status --since 上次cursor`，unchanged 不展開。
@@ -77,6 +85,6 @@ Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/tide.
 - T15 超過啟動時有效基準或更早擊殺就停；T13 在 T13 或更早擊殺才停。T15 刷新不影響 T13。另可在完整枚舉或有可驗證排除依據時停止，列出允許範圍、覆蓋、依據、有效最佳號碼。重複、停滯、單隊用盡均不足以證明。
 - pageRetry 有檔名和錯誤碼時，先核對首領庫，暫停重新整理 HTML，繼續搜尋，勿重送。解除占用後 `node tools/history.cjs build`、`node tools/history.cjs check`。詳見 [README](README.md)。
 
-要比較版本才跑 `node tools/benchmark.cjs --brief`，預設單執行緒、T13 與 T15 各四批，每批 12,000 提案。僅適用當期 water-001。詳細口徑見 [搜尋基準](docs/search-benchmark.md)。勿將抽樣改善當成破紀錄。
+要比較版本才跑 `node tools/benchmark.cjs --brief`，預設單執行緒、T13 與 T15 各四批，每批 12,000 提案。僅適用 water-001 啟用期間。詳細口徑見 [搜尋基準](docs/search-benchmark.md)。勿將抽樣改善當成破紀錄。
 
 固定單體無弱點、無屬性新王可用 `boss-team --id 新ID --file private/boss-script.json --budget 12`，只給本期模型，省略 team、seeds。依 next 加 `--from P號`，核對 comparison、配裝及實測，boss-probe 通過才鎖隊。墨菲亞動態召喚、自毀、五屬輪替與無屬性多部位尚未支援，保留研究資料，不可當單體或沿用202612水會戰王。封存與 HTML 不上傳。

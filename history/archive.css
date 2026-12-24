@@ -133,6 +133,7 @@ header {
   font-size: 17px;
   gap: 12px;
 }
+.brand img { height: auto; }
 .brand b {
   font-size: 22px;
   letter-spacing: 0.1em;
@@ -822,7 +823,7 @@ dialog::backdrop {
   .brand span {
     padding-left: 8px;
   }
-  .brand svg {
+  .brand img {
     width: 30px;
   }
   .tools {
@@ -947,7 +948,7 @@ dialog::backdrop {
   .brand b {
     font-size: 17px;
   }
-  .brand svg {
+  .brand img {
     width: 26px;
   }
   .tools button,
@@ -1085,7 +1086,7 @@ dialog::backdrop {
   .present .stack .explain {
     font-size: 12px;
   }
-  .present .brand svg {
+  .present .brand img {
     height: 28px;
   }
   .present #metrics b {
@@ -1103,7 +1104,7 @@ dialog::backdrop {
   .present #intro {
     font-size: 13px;
   }
-  .present .brand svg {
+  .present .brand img {
     display: none;
   }
 }

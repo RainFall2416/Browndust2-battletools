@@ -8,10 +8,11 @@ function fields(obj,required,optional=[]){
 }
 function initial(profile,id){
   const T=require('../../src/planner.js'),B=require('../../src/book.js');
-  fields(profile,['id','engine','catalog','boss','rounds','team','allCrit','target','scope'],['seeds','benchmark','conclusions']);
+  fields(profile,['id','engine','catalog','boss','rounds','team','allCrit','scope'],['target','seeds','benchmark','conclusions']);
   check(profile.id===id&&profile.engine==='fixed-v1'&&profile.scope==='single-neutral','需明確指定本期 ID、fixed-v1 與 single-neutral');
   const {target,boss,team,rounds,allCrit}=profile;
-  check([13,15].includes(target)&&Array.isArray(rounds)&&rounds.length===(target+1)/2,'需完整列出 T13 或 T15 的每次敵方行動');
+  check(Array.isArray(rounds)&&rounds.length>=1&&rounds.length<=20,'需列出 1～20 輪完整敵方行動');
+  check(target===undefined||target===rounds.length*2-1,'舊版 target 與劇本長度不符');
   fields(boss,['name','hp','def','initial','regen','normal','chain']);
   const label=s=>typeof s==='string'&&s.trim()&&s.length<=40&&!/[<>&]/.test(s);
   check(label(boss.name)&&typeof allCrit==='boolean','首領名稱或致命模式不正確');

@@ -63,7 +63,7 @@
       $('#saveLive').onclick=()=>{
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([JSON.stringify({...Tide.recorded(p),name:(c.id+' · '+p.name).slice(0,40)})],{type:'application/json'}));
-        link.download='潮汐-'+c.id+'.json';
+        link.download='solver-'+c.id+'.json';
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),10000);
       };
@@ -976,14 +976,14 @@
     const data = JSON.stringify(Tide.clean(p), null, 2);
     const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
     const a = document.createElement('a');
-    a.download = '潮汐-' + pad(id + 1) + '-' + active.title + '.json';
+    a.download = 'solver-' + pad(id + 1) + '-' + active.title + '.json';
     a.href = url;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     tell(
       wave.length
-        ? '已保留狂潮，請用潮汐 0.3 或以上版本匯入。'
-        : '已匯出 JSON，可在潮汐自由排軸中匯入。'
+        ? '已保留狂潮，請用 Kazran 0.3 或以上版本匯入。'
+        : '已匯出 JSON，可在 Kazran 自由排軸中匯入。'
     );
   }
   function switchMode() {

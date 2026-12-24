@@ -7,10 +7,10 @@ const os=require('node:os');
 const {execFileSync,execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const root=path.join(__dirname,'..');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tide-solver-'));
-const env={...process.env,TIDE_DATA_ROOT:tmp,TIDE_STATE:path.join(tmp,'state')};
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'solver-'));
+const env={...process.env,SOLVER_DATA_ROOT:tmp,SOLVER_STATE:path.join(tmp,'state')};
 const opts={cwd:root,env,encoding:'utf8',windowsHide:true,stdio:'pipe'};
-const cmd=(args,entry='tide')=>['tools/'+entry+'.cjs',...args.split(' ')];
+const cmd=(args,entry='solver')=>['tools/'+entry+'.cjs',...args.split(' ')];
 const run=(args,entry)=>JSON.parse(execFileSync(process.execPath,cmd(args,entry),opts));
 const asyncRun=async args=>JSON.parse((await promisify(execFile)(process.execPath,cmd(args),opts)).stdout);
 const source=path.join(root,'seasons');
@@ -23,7 +23,7 @@ test('one-line, filtered, bounded queries and version isolation',()=>{
   assert.equal(status.plans,1134);
   assert.equal(status.eligible,638);
   assert.equal(status.grades,'auto-0-0-0');
-  assert.match(status.next,/best --target 13/);
+  assert.match(status.next,/best$/);
   assert(run('status --since '+status.cursor).unchanged);
   assert.deepEqual(run('best --target 13 --tier both --et 2 --crit 1 --limit 4').top.map(r=>r.id),['F680','F1002','F1068','F1110']);
   assert.equal(run('turn --id F680 --turn 13').actions.length,9);
@@ -117,7 +117,7 @@ test('combine two strategies, keep unique replays and refresh both HTML pages',(
   assert.equal(run('mix --seeds F680,F1002 --take 2:order').verified,0);
   const result=run('mix --seeds F680,F1002 --budget 100');
   assert(result.verified>0&&result.duplicates>0&&result.refine.computed>0);
-  const failures=fs.readFileSync(path.join(tmp,'Tide-Failures.html'),'utf8');
+  const failures=fs.readFileSync(path.join(tmp,'solver-failures.html'),'utf8');
   const data=JSON.parse(failures.match(/id="data" type="application\/json">([\s\S]+?)<\/script>/)[1]);
   assert.equal(data.length,initial+1+result.verified);
   assert.match(failures,/<select id="sort"[^>]*><option value="latest" selected>/);
@@ -130,10 +130,10 @@ test('combine two strategies, keep unique replays and refresh both HTML pages',(
   assert.deepEqual(run('turn --id '+short+' --turn 1'),run('turn --id '+id+' --turn 1'));
   assert(run('verify --id '+short,'history').ok);
   assert.deepEqual(data.map(c=>c.id),data.map((_,i)=>'F'+(i+1)));
-  for(const file of [failures,fs.readFileSync(path.join(tmp,'Tide-History.html'),'utf8')]){
+  for(const file of [failures,fs.readFileSync(path.join(tmp,'solver-history.html'),'utf8')]){
     assert(!/(?:[MC][0-9a-f]{20}|X[0-9a-f]{8}-\d+)/.test(file));
   }
-  assert(run('check','history')['Tide-History.html']>0);
+  assert(run('check','history')['solver-history.html']>0);
 });
 test('new catalogue adds characters and items, new season replays independently and switches back',()=>{
   const original=run('status');
@@ -145,7 +145,7 @@ test('new catalogue adds characters and items, new season replays independently 
   data.gear.items.push({...data.gear.items[0],weaponId:'extra-gear',name:'測試武器',characterId:'Extra',character:ch.character});
   const ff=path.join(tmp,'new.json');
   fs.writeFileSync(ff,JSON.stringify(data));
-  function invoke(args){return JSON.parse(execFileSync(process.execPath,['tools/tide.cjs',...args],opts))}
+  function invoke(args){return JSON.parse(execFileSync(process.execPath,['tools/solver.cjs',...args],opts))}
   const add=['catalog-add','--version','test-v2','--file',ff];
   assert.equal(invoke(add).characters,89);
   assert.throws(()=>invoke(add));
@@ -182,8 +182,8 @@ test('new catalogue adds characters and items, new season replays independently 
   assert.equal(run('status').plans,2);
   assert.equal(run('success','history').representatives,0);
   assert.equal(run('failures','history').count,2);
-  assert(fs.readFileSync(path.join(tmp,'Tide-History.html'),'utf8').includes('復刻水王'));
-  assert(!fs.readFileSync(path.join(tmp,'Tide-Failures.html'),'utf8').includes('5,079,816'));
+  assert(fs.readFileSync(path.join(tmp,'solver-history.html'),'utf8').includes('復刻水王'));
+  assert(!fs.readFileSync(path.join(tmp,'solver-failures.html'),'utf8').includes('5,079,816'));
   assert.equal(run('solve --seeds F1 --budget 100').groups,1);
   assert.equal(run('verify --season water-001 --id F680','history').plans,1);
   assert.deepEqual(fs.readFileSync(archived),bytes);
@@ -204,7 +204,7 @@ test('new catalogue adds characters and items, new season replays independently 
   assert.equal(run('failures','history').count,0);
   assert.equal(run('success','history').newWins,1);
   assert.equal(run('verify','history').plans,1);
-  const page=fs.readFileSync(path.join(tmp,'Tide-History.html'),'utf8');
+  const page=fs.readFileSync(path.join(tmp,'solver-history.html'),'utf8');
   assert(page.includes('"won":true'));
   assert.equal(run('verify --id R1','history').plans,1);
   assert.equal(run('number --id F1','history').id,'R1');
@@ -242,7 +242,7 @@ test('new catalogue adds characters and items, new season replays independently 
   }
   assert.deepEqual(top,current);
   for(let n=2;n<=last;n++)assert.equal(run('restore --id R'+n,'history').current.id,'R'+n);
-  assert(!fs.readFileSync(path.join(tmp,'Tide-Failures.html'),'utf8').includes('"id":"F1"'));
+  assert(!fs.readFileSync(path.join(tmp,'solver-failures.html'),'utf8').includes('"id":"F1"'));
   run('season-activate --id water-001');
   assert.deepEqual(run('status'),original);
 });
