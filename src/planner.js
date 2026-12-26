@@ -1,7 +1,7 @@
 'use strict';
 // The free planner has no party, named turn, kill route or board constraints from the two raid archives.
-const Tide = (() => {
-  const B=typeof module!=='undefined'?require('./battle.js'):TideBattle;
+const Solver = (() => {
+  const B=typeof module!=='undefined'?require('./battle.js'):SolverBattle;
   const widths = { guild: 5, hunt: 3 };
   const areas = {
     self: '自己',
@@ -420,10 +420,17 @@ const Tide = (() => {
   }
 
   function simulate(p) {
-    if(p.route16)return (typeof module!=='undefined'?require('./sixteen.js'):TideSixteen).simulate(p,simulateCore);
+    if(p.route16)return (typeof module!=='undefined'?require('./sixteen.js'):SolverSixteen).simulate(p,simulateCore);
     return simulateCore(p);
   }
-  function simulateCore(p,native) {
+  // Fixed search changes actions, order and positions only. Snapshot gear once
+  // per prepared loadout. Never expose these cached panels to the editor.
+  function prepareScreen(p) {
+    if(p.route16 || p.waterRaid || p.units.some(u=>u.autoET || u.skills.some(s=>s.skinId==='Diana_3')))return;
+    const panels=p.rounds.map(r=>B.snapshot(p,r));
+    return candidate=>simulateCore(candidate,undefined,panels);
+  }
+  function simulateCore(p,native,panels) {
     if(p.units.some(u=>u.autoET || u.skills.some(s=>s.skinId==='Diana_3')))p=deployET(copy(p));
     const ready = p.units.map((u) => u.skills.map(() => 1)),
       heroReady = heroes.map(() => 0);
@@ -454,7 +461,7 @@ const Tide = (() => {
         problems = [];
       const start = sp,
         gauge = Math.min(1000, links + Math.min(100, (total * 100) / p.hp) * 75);
-      const gearLog=B.snapshot(p,r),units=p.units.map((u,i)=>({...u,...gearLog[i].panel}));
+      const gearLog=panels?.[roundIndex]??B.snapshot(p,r),units=p.units.map((u,i)=>({...u,...gearLog[i].panel}));
       for(const [i,u] of units.entries())health[i]=Math.min(health[i]??u.hp,u.hp);
       const events=[];
       let spawned=units.filter(u=>u.autoET&&u.join===t+(p.route16?2:0)).length;
@@ -572,8 +579,9 @@ const Tide = (() => {
         const cut = Math.min(base, Math.floor(sum(i, 'cost')));
         const cost = base - cut + fee;
         spent += cost;
-        return { i, a, s, b, free, fee, cut, cost, opening:badges(i),issues: [], gain: free ? 0 : s.gain };
+        return { i, a, s, b, free, fee, cut, cost, opening:panels?undefined:badges(i),issues: [], gain: free ? 0 : s.gain };
       });
+      if (panels && spent > start) return {invalid:1,debt:true,reject:roundIndex+1};
       if (spent > start) problems.push('預付缺 ' + (spent - start) + ' SP，回能在行動後結算');
       // Parts use a common ordered list. A hit on N parts addresses indices 0..N-1.
 
@@ -582,8 +590,8 @@ const Tide = (() => {
         const { i, a, s, b, free } = row,
           u = units[i], meta=B.info(s,b);
         Object.assign(row,{dot:0,healed:0,absorbed:0,incoming:0,hpBefore:health[i],parts:[]});
-        row.cd = ready[i].map((v) => (v > t ? v : 0));
-        row.before = badges(i);
+        if (!panels) row.cd = ready[i].map((v) => (v > t ? v : 0));
+        if (!panels) row.before = badges(i);
         if (a.id > 0 && !free) {
           const when = ready[i][a.id - 1];
           if (when > t) {
@@ -693,20 +701,22 @@ const Tide = (() => {
           }
           apply('turnEndBeforeNextTurn');
           apply('afterAction');
-          row.parts.push({tile,weak,before,after:z.chain,bleed,damage:row.damage-startDamage});
+          if (!panels) row.parts.push({tile,weak,before,after:z.chain,bleed,damage:row.damage-startDamage});
         }
         if (hits >= forcedAt) guaranteed = true;
-        row.live = badges(i);
-        row.auras = [];
-        for (const f of effects) {
-          if (!f.aura || f.source !== i) continue;
-          const targets = seq.filter(j => applies(f,j,t));
-          if (row.auras.some(a => a.skill === f.skill && a.area === f.area &&
-            a.end === f.end && a.targets.join() === targets.join())) continue;
-          row.auras.push({
-            skill: f.skill, name: f.name, area: f.area, end: f.end, targets,
-            cells: coverage(p,r,i,f.area,t),
-          });
+        if (!panels) {
+          row.live = badges(i);
+          row.auras = [];
+          for (const f of effects) {
+            if (!f.aura || f.source !== i) continue;
+            const targets = seq.filter(j => applies(f,j,t));
+            if (row.auras.some(a => a.skill === f.skill && a.area === f.area &&
+              a.end === f.end && a.targets.join() === targets.join())) continue;
+            row.auras.push({
+              skill: f.skill, name: f.name, area: f.area, end: f.end, targets,
+              cells: coverage(p,r,i,f.area,t),
+            });
+          }
         }
         damage += row.damage;
         links += row.links;
@@ -784,6 +794,17 @@ const Tide = (() => {
         killDamage = total;
       }
       errors += problems.length;
+      if (panels) {
+        const death=rows.some(row=>!row.hp || row.hpAfterHit===0);
+        if (errors || death) return {invalid:errors,death,reject:roundIndex+1};
+        if (kill || roundIndex===p.rounds.length-1) {
+          const score=total-secondTick;
+          // Ambiguous enemy tick ordering needs the unabridged verifier.
+          if (kill && score<p.hp) return null;
+          return {kill,total:score,d13:score,invalid:0,death:false,debt:false};
+        }
+        continue;
+      }
       turns.push({
         t,
         rows,
@@ -895,8 +916,9 @@ const Tide = (() => {
     getSkill,
     clean,
     simulate,
+    prepareScreen,
     suggest,
     draft,
   };
 })();
-if (typeof module !== 'undefined') module.exports = Tide;
+if (typeof module !== 'undefined') module.exports = Solver;

@@ -14,6 +14,24 @@
 - 使用者確認該期及該組後，原樣帶入 `preview-confirm --season ID --id F號 --revision 版本`。只產生 R1。用 `node tools/history.cjs verify --season ID --id R1` 和原 F 核對。已啟用該期才 build、check。intent 是續搜建議，僅在獲授權時執行。未擊殺 R1 只作開發基準，以原配裝追首殺。已擊殺繼續縮短，未獲指示不切換刷溢傷。多組用 `hunt --group 組碼 --gear locked`。固定劇本只支援模型指定長度，勿附水王專用參數。
 - 同級依軸長、ET、致命模式及每個隊員槽的實際分配區分。相同件數可能屬於不同組。用 `node tools/history.cjs success` 查 byTurn。最快 T 有多組時 current 不給跨組最高傷害。用 `theory --id F號` 查該軸，`--mask 0` 查一格，`--limit 64` 補算可重建的 R 或該組最佳 F。缺格待比。勿把理論值當實際紀錄、可用種子或升裝授權。
 
+## CPU 排程與快算
+
+只在當期已啟用且獲准搜尋時啟動。正式期日常用 `start --cpu auto`，預演維持小批次。只查進度用 `loop-status --brief --since 上次cursor`。完整統計與核心綁定只在調校或異常時查 `loop-status`。使用者指定 worker 數時只給 `--workers N` 可保持固定，不要自行放寬上限。
+
+| start 或 loop 參數 | 運作方式 |
+| --- | --- |
+| --cpu auto | 平衡模式，未指定 worker 時的預設。上限 8，優先使用較大 L3 快取。 |
+| --cpu background | 同時遊戲時使用，上限 6，優先使用較小 L3 快取。 |
+| --cpu full | 閒置時跨核心搜尋，預設上限 16，起始最多 12。 |
+| --cpu cache | 固定 worker 數，優先使用較大 L3 快取。 |
+| --cpu system | 固定 worker 數，交由作業系統排程。 |
+
+前三種模式將 --workers 視為上限，依整機負載與等待比例逐批增減。Windows x64 偵測到兩組不等大的 L3 才嘗試綁定模擬執行緒，控制器與資料庫仍由系統排程。以 affinity.bound 確認實際數量，為 0 時沿用系統排程。無須管理員權限，不改其他程式設定。多條線共用主機時分別限制，總量自行加總。
+
+- 同一個 loop 跨批共用 worker 與圖鑑。每條種子各自建立戰鬥快取。fixed-v1 快篩重用裝備面板，僅在已證明失敗的完整前綴一致時跳過。入庫仍須全程模擬與重播核對。更新引擎、圖鑑或換季前先正常停機。
+- 看 perf 的 searchMs、theoryMs、publishMs 與結束時的 perSec 評估整體效益。last.cpuPct 是搜尋核心階段的程序 CPU 用量占整機比例。systemPct 含其他程式。last.db.workerMs 是各執行緒時間加總，不可當成實際經過時間。waitPct 包含排隊與資料傳遞，鎖等待另看 last.db.waitMs。比較時固定種子、提案量與配裝，同看 computed、verified 和正式紀錄。
+- 無新成果的進度與下批去重合併提交。完整重播仍即時入庫。背景搜尋的離線頁依批次合併更新，排程滿 60 秒後於批次邊界發布，取得紀錄或結束時提前發布。pageRetry.code 為 queued 代表等待合併。異常中斷後用 history:build 補建並以 history:check 核對。勿重送已寫入的軸。
+
 ## 啟動求解器前先套用
 
 先執行 `node tools/solver.cjs status` 和 `node tools/solver.cjs loop-status --brief`。**所有支援引擎的新搜尋，沒有給 24 分件數的部位一律 23。** 純輔助的魔獸裝固定，不占額度。一般盔甲與頭盔維持 23。升裝須由使用者明確授權縮短回合，停滯時不得自行增加。
@@ -83,7 +101,7 @@ Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/solve
 - `loop` 預設每連續 6 批全期未改善自動介入一次，改善後重新計數。可用 `--intervene N`（至少 2）改間隔，0 關閉串聯。全程本機執行，不逐批呼叫 AI。cause 交替分析領先軸和當批最佳，從全部可行改動優先取正收益，否則交替考慮 SP 交換與敏感輪。reverse 用 `--focus` 給該輪三份權重，維持原擊殺或刷新目標。explore 從倒推結果輪換兩格、每次最多兩隊。下一批優先試倒推軸、換隊總分最佳及焦點輪有增益的候選，之後恢復輪換。T15 維持原等級。
 - 低頻看 tactic 的 cycle、stage、focus、net、reverse、team。net 為單項改動差，負值代表原決策重要。verified 是換隊通過數，computed 是額外倒推與換隊快算，兩者不計入 hunt 統計。busy 表示鎖忙跳過。連兩次介入仍停滯、同一焦點反覆出現或無可用換隊時，AI 再檢查 constraint、改 ET、換種或 mix，記錄假設與結果。另開試驗或收到暫停要求先 `loop-stop --target 13`（或 15），確認本批寫完已停，不動另一線。遵守各自執行緒上限，試驗後未達標恢復本線。換季先停兩邊。
 - T15 超過啟動時有效基準或更早擊殺就停；T13 在 T13 或更早擊殺才停。T15 刷新不影響 T13。另可在完整枚舉或有可驗證排除依據時停止，列出允許範圍、覆蓋、依據、有效最佳號碼。重複、停滯、單隊用盡均不足以證明。
-- pageRetry 有檔名和錯誤碼時，先核對首領庫，暫停重新整理 HTML，繼續搜尋，勿重送。解除占用後 `node tools/history.cjs build`、`node tools/history.cjs check`。詳見 [README](README.md)。
+- pageRetry 非 queued 且有檔名和錯誤碼時，先核對首領庫，暫停重新整理 HTML，繼續搜尋，勿重送。解除占用後 `node tools/history.cjs build`、`node tools/history.cjs check`。詳見 [README](README.md)。
 
 要比較版本才跑 `node tools/benchmark.cjs --brief`，預設單執行緒、T13 與 T15 各四批，每批 12,000 提案。僅適用 water-001 啟用期間。詳細口徑見 [搜尋基準](docs/search-benchmark.md)。勿將抽樣改善當成破紀錄。
 

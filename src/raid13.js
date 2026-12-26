@@ -3,9 +3,9 @@
 // 換季後歸檔保留重播。新首領先核對通用模型適用性，否則另建當季專屬腳本。
 function createRaid13(data, slot = 0, expanded = true) {
   const { code, kind, stage, loc, parse, x, y, near, cross, diamond, diagonal, relocate, nextPlayerRound, down, baseHit } =
-    typeof TideRaidRules !== 'undefined' ? TideRaidRules : require('./raid-rules');
+    typeof SolverRaidRules !== 'undefined' ? SolverRaidRules : require('./raid-rules');
   const { nextActor, clearOld, hazard, pose, mountainMask, partGuard, gauge, supportRange, createBoards } =
-    typeof TideWater202612 !== 'undefined' ? TideWater202612 : require('./raid-202612-water');
+    typeof SolverWater202612 !== 'undefined' ? SolverWater202612 : require('./raid-202612-water');
   if (![0, 1, 3, 4].includes(slot)) throw Error('unsupported team');
   const lookup = Object.fromEntries(data.map(([n, s, x]) => [n, x])),
     boss = data[0][2],

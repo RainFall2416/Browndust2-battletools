@@ -1,5 +1,5 @@
 'use strict';
-const TideTeams = ((T, localName) => {
+const SolverTeams = ((T, localName) => {
   const { unit: u, skill: s, effect: f, action: a, create } = T;
   const flag = (name, d, area) => f('flag', 0, d, area, 0, { group: name });
   const support = (name, cost, cd, fx, options) => s(name, cost, cd, 0, 0, fx, options);
@@ -245,7 +245,7 @@ const TideTeams = ((T, localName) => {
   }
   return { roster, example, convert };
 })(
-  typeof module !== 'undefined' ? require('./planner.js') : Tide,
-  typeof module !== 'undefined' ? require('./names.js') : TideName
+  typeof module !== 'undefined' ? require('./planner.js') : Solver,
+  typeof module !== 'undefined' ? require('./names.js') : SolverName
 );
-if (typeof module !== 'undefined') module.exports = TideTeams;
+if (typeof module !== 'undefined') module.exports = SolverTeams;

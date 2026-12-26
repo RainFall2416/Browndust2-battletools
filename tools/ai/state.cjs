@@ -79,4 +79,29 @@ function stateCache(k,p){
   }
   return {evaluate,stats};
 }
-module.exports={transition,stateCache};
+// Per-loadout fixed scripts only. The full ordered prefix (including every
+// position and action) must match. A rejected suffix never poisons its parent.
+function fixedCache(k,p,T){
+  const screen=T.prepareScreen(p);
+  if(!screen)return;
+  // Fixed-v1 encodes bounded integer cells, actor indices and skill IDs.
+  // All rounds in one evaluator have the same roster and fixed-length arrays.
+  const round=([g,pos,order,acts])=>String.fromCharCode(g,...pos,...order,...acts);
+  const failures=new Set(),stats={hits:0,blocked:0,probes:0};
+  function evaluate(turns){
+    let key='';
+    for(let i=0;i<turns.length-1;i++){
+      key+=round(turns[i]);
+      if(failures.has(key)){stats.blocked++;return null}
+    }
+    const z=screen(k.restore(turns));
+    if(!z)return k.evaluate(turns);
+    if(z.reject && z.reject<turns.length){
+      if(failures.size>=4096)failures.clear();
+      failures.add(turns.slice(0,z.reject).map(round).join(''));
+    }
+    return z;
+  }
+  return {evaluate,stats};
+}
+module.exports={transition,stateCache,fixedCache};

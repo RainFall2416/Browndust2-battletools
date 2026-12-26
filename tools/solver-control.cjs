@@ -34,7 +34,7 @@ function display(r){
   if(r.error)log('  '+r.error);
 }
 function parse(cmd,args){
-  const keys=cmd==='start'?'target season workers budget batches intervene gear group weapon24 ring24 gloves24':'target season';
+  const keys=cmd==='start'?'target season cpu workers budget batches intervene gear group weapon24 ring24 gloves24':'target season';
   const options=Object.fromEntries(keys.split(' ').map(k=>[k,{type:'string'}]));
   if(cmd==='stop')options.all={type:'boolean'};
   if(cmd==='start')options.continuous={type:'boolean'};
@@ -68,6 +68,7 @@ async function choose(ctx,cmd,stage,plan){
     const preview=stage==='preview',workers=preview?2:8;
     const budget=preview?128:400000;
     o.workers=await ask(`worker 數量 1～24，預設 ${workers}`,String(workers));
+    if(!preview&&+o.workers<=8)o.cpu='auto';
     o.budget=await ask(`每批提案數，預設 ${budget}`,String(budget));
     const batches=await ask('批數，0 表示持續搜尋，預設 '+(preview?'1':'0'),preview?'1':'0');
     if(batches!=='0')o.batches=batches;

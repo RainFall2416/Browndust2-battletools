@@ -38,6 +38,10 @@ test('two independent CLI controllers share a single boss and finish without pen
     assert.equal(r.proposals,8192);
     assert.equal(r.busyRetries,0);
     assert(r.last.db.locks>0);
+    assert.equal(r.cpu,'system');
+    assert(r.perf.solveMs>0 && r.perf.cpuMs>0 && r.perf.perSec>0);
+    assert(r.last.cpuPct>=0 && r.last.db.workerMs.screen>0);
+    assert(r.last.waitPct>=0 && r.last.waitPct<=100);
   }
   const status=cli('loop-status');
   assert.equal(status.loops.length,2);
@@ -49,6 +53,10 @@ test('two independent CLI controllers share a single boss and finish without pen
   assert.equal(status.expired+status.jobs+status.pending,0);
   const resumed=cli('loop --target 15 --workers 2 --budget 1024 --batches 2');
   assert.equal(resumed.cycle,3);
+  assert.equal(resumed.batches,2);
+  assert.equal(resumed.proposals,2048);
+  assert.equal(cli('loop-status').pending,0);
+  assert(resumed.perf.pages<=1);
   assert(!resumed.prepared);
   assert.equal(resumed.last.turn,11);
   assert(resumed.trend.best>=results.find(r=>r.target===15).trend.best);

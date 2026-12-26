@@ -1,6 +1,6 @@
 'use strict';
 // Route 16 and the single-ET variant (route 16 opening, then route 13).
-const TideAxis = {
+const SolverAxis = {
   params: [
     [
       '水之统治者亚克·帕罗拉斯',
@@ -193,4 +193,4 @@ const TideAxis = {
     },
   ],
 };
-if (typeof module !== 'undefined') module.exports = TideAxis;
+if (typeof module !== 'undefined') module.exports = SolverAxis;

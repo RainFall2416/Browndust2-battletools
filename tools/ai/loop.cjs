@@ -1,6 +1,8 @@
 'use strict';
-// A single controller per target and boss. Children run one bounded hunt
-// at a time, so the engine and in-memory caches are reset between batches.
+// One controller owns a season-bound worker pool. Each lane receives a fresh
+// seed and cache. Only the parent accesses the search database.
+const cpu=require('./cpu.cjs');
+const publication=require('./publish.cjs');
 const fs=require('node:fs');
 const {spawnSync}=require('node:child_process');
 const {setTimeout:delay}=require('node:timers/promises');
@@ -39,7 +41,8 @@ function options(aim,batch,available,rotate){
   }
   return ['--turn',turn];
 }
-async function control(ctx,cmd,{target,budget=400000,workers=8,batches,intervene:interval=6,gear,group},publishHistory){
+async function control(ctx,cmd,{target,budget=400000,workers:limit,batches,intervene:interval=6,gear,group,cpu:mode},publishHistory,parse){
+  const workers=limit??(mode==='full'?16:8);
   const {db,m}=ctx;
   if(cmd==='loop-status')return status(ctx);
   const fixed=m.engine==='fixed-v1';
@@ -66,7 +69,8 @@ async function control(ctx,cmd,{target,budget=400000,workers=8,batches,intervene
   check(interval===0||interval>=2,'intervene 須為 0 或至少 2');
   check(batches===undefined||batches>0,'batches 須大於零，持續搜尋請省略');
   db.exec('CREATE TABLE IF NOT EXISTS search_loop(target INTEGER PRIMARY KEY,pid INTEGER,stop INTEGER,updated INTEGER,info TEXT)');
-  const info={...plan,interval,workers,budget,batches:0,proposals:0,computed:0,verified:0,busyRetries:0,started:Date.now(),state:'starting'};
+  const schedule=cpu.scheduler(mode??(limit===undefined?'auto':'system'),workers);
+  const info={...plan,interval,cpu:schedule.mode,cap:schedule.cap,workers,budget,batches:0,proposals:0,computed:0,verified:0,busyRetries:0,started:Date.now(),state:'starting'};
   if(plan?.objective==='minimum')return {season:m.id,...info,state:'minimum'};
   ctx.group=group;
   const current=()=>require('./competition.cjs').record(ctx,target,info.group??group);
@@ -103,7 +107,16 @@ async function control(ctx,cmd,{target,budget=400000,workers=8,batches,intervene
     if(r.status!==0)throw Error(r.stderr.trim().slice(0,240)||cmd+' failed '+r.status);
     return JSON.parse(r.stdout);
   }
-  let retries=0,next;
+  let retries=0,next,dirty=false;
+  const perf=info.perf={searchMs:0,theoryMs:0,publishMs:0,pages:0,solveMs:0,cpuMs:0};
+  function flush(){
+    const mark=performance.now();
+    publishHistory();
+    perf.publishMs+=Math.round(performance.now()-mark);
+    perf.pages++;
+    dirty=false;
+  }
+  ctx.pool=require('./pool.cjs').createPool(schedule.mode);
   try{
     for(;;){
       if(paused.get(target,process.pid)?.stop!==0){info.state='stopped';break}
@@ -149,36 +162,61 @@ async function control(ctx,cmd,{target,budget=400000,workers=8,batches,intervene
           info.prepared=pool.prepared;
           info.state='publishing';
           save.run(json(info),target,process.pid);
-          publishHistory();
+          flush();
         }
         continue; // A converted seed may already have won, or a stop was requested.
       }
       const extra=fixed?[]:next??options(info.aim??target,info.cycle,info.available,target===require('./water-season.cjs').short);
+      info.workers=schedule.workers;
       info.state='searching';
       info.turn=extra[1]??info.aim;
       info.batchStarted=Date.now();
       save.run(json(info),target,process.pid);
-      const args=['hunt','--season',m.id,'--target',target,'--gear',info.gear,'--budget',budget,'--workers',workers,...(info.group?['--group',info.group,'--et',info.et]:[]),...(info.aim&&info.aim<target?['--aim',info.aim]:[]),...extra];
-      const r=spawnSync(process.execPath,[require.resolve('../solver.cjs'),...args.map(String)],{encoding:'utf8',windowsHide:true});
-      if(r.error)throw r.error;
-      if(r.status!==0){
+      const args=['hunt','--season',m.id,'--target',target,'--gear',info.gear,'--budget',budget,'--workers',info.workers,
+        ...(info.group?['--group',info.group,'--et',info.et]:[]),...(info.aim&&info.aim<target?['--aim',info.aim]:[]),...extra];
+      const before=publication.generation(db),load=cpu.sample();
+      let z;
+      try{
+        const {o}=parse(args.map(String));
+        z=await require('./hunt.cjs').hunt(ctx,o);
+      }catch(error){
+        if(publication.generation(db)!==before)dirty=true;
         if(reason())continue;
-        if(/SQLITE_BUSY|database is locked/i.test(r.stderr)){
+        if(/SQLITE_BUSY|database is locked/i.test(error.message)){
           info.busyRetries++;
           info.state='retrying';
           save.run(json(info),target,process.pid);
           await delay(Math.min(30000,1000*2**Math.min(5,retries++)));
           continue;
         }
-        if(extra.includes('--groups')&&r.stderr.includes('此範圍無符合條件')&&info.available){
+        if(extra.includes('--groups')&&error.message.includes('此範圍無符合條件')&&info.available){
           info.available=0;
           continue;
         }
-        throw Error(r.stderr.trim().slice(0,240)||'搜尋程序異常退出 '+r.status);
+        throw error;
       }
       retries=0;
-      const z=JSON.parse(r.stdout);
-      check(z.gear===info.gear&&z.tier===info.tier&&z.loadout,'子程序配裝不符，已停止');
+      const searchMs=Date.now()-info.batchStarted;
+      const cpuLoad=schedule.adjust(load,z.db);
+      info.affinity=ctx.pool.affinity;
+      perf.searchMs+=searchMs;
+      perf.solveMs+=z.db.solveMs;
+      perf.cpuMs+=z.db.cpuMs;
+      const mark=performance.now();
+      if(db.prepare('SELECT 1 FROM unfinished LIMIT 1').get()){
+        try{require('./theory.cjs').drain(ctx,64)}
+        catch(error){console.warn('理論工作保留待續',error.message.slice(0,160))}
+      }
+      const theoryMs=Math.round(performance.now()-mark);
+      perf.theoryMs+=theoryMs;
+      if(publication.generation(db)!==before){
+        dirty=true;
+        publication.queue(db);
+      }
+      const pending=publication.pending(db);
+      if(z.won||pending?.due<=Date.now()/1000)flush();
+      if(!pending)dirty=false;
+      check(z.gear===info.gear&&z.tier===info.tier&&z.loadout,'本批配裝不符，已停止');
       info.loadout=z.loadout;
       info.leader=z.leader;
       if(z.available)info.available=z.available;
@@ -191,7 +229,8 @@ async function control(ctx,cmd,{target,budget=400000,workers=8,batches,intervene
       info.proposals+=z.computed+z.duplicates+z.hits+z.blocked;
       info.computed+=z.computed;
       info.verified+=z.verified;
-      info.last={turn:info.turn,elapsedMs:Date.now()-info.batchStarted,workers:z.workers,db:z.db,
+      const cpuPct=Math.round(1000*z.db.cpuMs/Math.max(1,z.db.solveMs*load.cores))/10;
+      info.last={turn:info.turn,searchMs,theoryMs,cpuPct,...cpuLoad,elapsedMs:Date.now()-info.batchStarted,workers:z.workers,db:z.db,
         perSec:z.efficiency.perSec,counts:z.efficiency.counts,best:z.best,kill:z.kill,over:z.over,gap:z.gap,verified:z.verified,record:z.record};
       if(!fixed&&due(z.trend,interval)&&!stopped()){
         try{next=intervene(info,run,stopped)}
@@ -206,8 +245,19 @@ async function control(ctx,cmd,{target,budget=400000,workers=8,batches,intervene
   }catch(e){
     info.state='error';info.error=e.message.slice(0,240);throw e;
   }finally{
-    db.prepare('UPDATE search_loop SET pid=NULL,stop=0,updated=unixepoch(),info=? WHERE target=? AND pid=?')
-      .run(json(info),target,process.pid);
+    try{
+      await ctx.pool.close();
+      info.affinity=ctx.pool.affinity;
+      delete ctx.pool;
+      if(dirty||publication.pending(db)?.code==='queued')flush();
+    }catch(error){
+      info.state='error';info.error=error.message.slice(0,240);throw error;
+    }finally{
+      perf.elapsedMs=Date.now()-info.started;
+      perf.perSec=Math.round(info.computed*1000/Math.max(1,perf.elapsedMs));
+      db.prepare('UPDATE search_loop SET pid=NULL,stop=0,updated=unixepoch(),info=? WHERE target=? AND pid=?')
+        .run(json(info),target,process.pid);
+    }
   }
   return {season:m.id,target,...info,current:current()};
 }

@@ -1,5 +1,5 @@
 'use strict';
-const TideSixteen = ((T, D, B, axis, createRaid) => {
+const SolverSixteen = ((T, D, B, axis, createRaid) => {
   const ids = [[1, 2, 3], [4, 5, 6], [7, 8, 22], [20, 21], [12, 13], [14], [15, 16], [17, 18, 19]];
   const names = ['芮彼泰雅', '海倫娜', '黛安娜', '葛拉娜德', '克蕾西亞', 'ET001', '涅肯達莉亞', '達非'];
   const variants = new Map();
@@ -433,6 +433,6 @@ const TideSixteen = ((T, D, B, axis, createRaid) => {
 })(
   ...(typeof module !== 'undefined'
     ? [require('./planner'), require('./teams'), require('./book'), require('./axis'), require('./raid15')]
-    : [Tide, TideTeams, TideBook, TideAxis, createRaid15])
+    : [Solver, SolverTeams, SolverBook, SolverAxis, createRaid15])
 );
-if (typeof module !== 'undefined') module.exports = TideSixteen;
+if (typeof module !== 'undefined') module.exports = SolverSixteen;

@@ -24,7 +24,7 @@ function select(input, i, sample) {
   index = i;
   example = sample;
   el('cases').replaceChildren(
-    ...data.cases.map((x, n) => new Option(String(TideName(x.name) || '方案 ' + (n + 1)).slice(0, 48), n))
+    ...data.cases.map((x, n) => new Option(String(SolverName(x.name) || '方案 ' + (n + 1)).slice(0, 48), n))
   );
   el('cases').selectedIndex = index;
   el('damage').textContent = num(result.total);
@@ -53,7 +53,7 @@ function show(n) {
       return b;
     })
   );
-  el('headline').textContent = 'T' + t.t + '  行動順序' + (t.g ? '  ·  ' + TideName(session.m.hero[t.g]) : '');
+  el('headline').textContent = 'T' + t.t + '  行動順序' + (t.g ? '  ·  ' + SolverName(session.m.hero[t.g]) : '');
   el('mana').replaceChildren(
     ...[
       '可用 ' + t.start,
@@ -71,8 +71,8 @@ function draw() {
   for (const c of t.costs) {
     rows.push({
       ...c,
-      title: c.a === 5 ? 'ET 一號機' : TideName(m.roles[c.a]),
-      short: c.a === 5 ? 'E1' : TideName(m.roles[c.a])[0],
+      title: c.a === 5 ? 'ET 一號機' : SolverName(m.roles[c.a]),
+      short: c.a === 5 ? 'E1' : SolverName(m.roles[c.a])[0],
     });
     const b = t.support.second;
     if (c.a === 5 && b)
@@ -102,7 +102,7 @@ function draw() {
       n.append(
         node('td', i + 1),
         name,
-        ...[TideName(m.name[r.k]), r.b ? 'L' + r.b : '—', r.sp, ready > t.t ? 'T' + ready : '—', m.loc(r.pos)].map(
+        ...[SolverName(m.name[r.k]), r.b ? 'L' + r.b : '—', r.sp, ready > t.t ? 'T' + ready : '—', m.loc(r.pos)].map(
           (x) => node('td', x)
         )
       );
@@ -124,11 +124,11 @@ function draw() {
   const others = rows.filter((r) => r !== focus && covered.includes(r.pos)).map((c) => c.title);
   const hint =
     focus.k === 6
-      ? '客棧效果給下一位行動者 ' + TideName(m.roles[focus.next])
+      ? '客棧效果給下一位行動者 ' + SolverName(m.roles[focus.next])
       : covered.length
         ? '範圍內隊友 ' + (others.join('、') || '無')
         : '此技能未標記友方範圍';
-  el('help').textContent = focus.title + ' · ' + TideName(m.name[focus.k]) + ' · ' + hint + '。點選其他角色切換。';
+  el('help').textContent = focus.title + ' · ' + SolverName(m.name[focus.k]) + ' · ' + hint + '。點選其他角色切換。';
 }
 function warn(e) {
   el('cases').selectedIndex = index;
@@ -170,7 +170,7 @@ el('save').onclick = () => {
 el('search').onclick = () => {
   const choices = viewer.explore(session),
     best = choices[0];
-  const actors = best?.order.map((a) => TideName(session.m.roles[a])).join(' → ');
+  const actors = best?.order.map((a) => SolverName(session.m.roles[a])).join(' → ');
   el('best').textContent = best
     ? '透過初篩 ' +
       choices.length +

@@ -1,7 +1,7 @@
 'use strict';
 const water=require('./water-season.cjs');
 const {randomUUID}=require('node:crypto');
-const {Worker,isMainThread,workerData,parentPort}=require('node:worker_threads');
+const {isMainThread,workerData,parentPort}=require('node:worker_threads');
 const {hash,json,read,check,transaction}=require('./catalog.cjs');
 const {seed:usable,engine,insert,inputKey,exact}=require('./store.cjs');
 const {award,better}=require('./records.cjs');
@@ -9,7 +9,8 @@ const {simulate,replay,screenScore,complete}=require('./replay.cjs');
 const {variants,edits}=require('./constraint.cjs');
 
 const strategies=['order','position','skill','burst'];
-const version=hash(read(__filename)+read(require.resolve('./replay.cjs'))+read(require.resolve('./constraint.cjs')));
+const version=hash([__filename,'./replay.cjs','./constraint.cjs','./state.cjs']
+  .map(name=>read(require.resolve(name))));
 const chunkSize=512;
 function jobId(ctx,seed,mode,random){
   return hash([ctx.scope,ctx.preview??false,version,seed.exact,mode,random,ctx.db.prepare('SELECT uid FROM replay_flag ORDER BY uid').all()]).slice(0,24);
@@ -105,17 +106,20 @@ function ask(message){
     parentPort.postMessage(message);
   });
 }
+let resident;
 async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,state,initial}){
   const counters=['hits','blocked','probes','switches','grafts','graftValid','verified'];
   for(const key of counters)s[key]??=0;
   const before={...s};
-  const byPhase={};
-  const report=status=>({byPhase,seed:ref,job:id,status,attempted:s.attempted,computed:s.evaluated-before.evaluated,
+  const byPhase={},times={propose:0,admit:0,screen:0,replay:0,commit:0};
+  const report=status=>({byPhase,times,seed:ref,job:id,status,attempted:s.attempted,computed:s.evaluated-before.evaluated,
     duplicates:s.attempted-before.attempted-(s.evaluated-before.evaluated),screened:s.screened-before.screened,
     ...Object.fromEntries(counters.map(k=>[k,s[k]-before[k]])),
     best:s.bestId,effects:s.effects,kill:s.bestKill,total:s.best,record:s.record,gap:(s.bestKill&&s.bestKill<seed.target?m.event.boss.hp:seed.needed)-s.best,won:!!s.won});
   if(!owner)return report(state);
-  const e=engine({m,pinned});
+  if(!resident)resident={m,pinned};
+  check(resident.m.id===m.id && json(resident.pinned)===json(pinned),'worker 期別不符');
+  const e=engine(resident);
   {
     const p=e.validateNew(e.decode(seed.data));
     // A setting changes the initial state, even for identical actions. Share
@@ -123,7 +127,9 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
     const configs=variants(e,p,seed.data,mode==='auto'?undefined:[]).map(({p:q,base})=>{
       const k=e.prepare(q),back=e.encode(k.restore(k.input));
       check(inputKey(back)===base&&json(back.turns)===json(seed.data.turns),'不支援此種子的技能或出手序');
-      return {k,base,cache:policy&&require('./state.cjs').stateCache(k,q)};
+      const state=require('./state.cjs');
+      const cache=e.fixed?state.fixedCache(k,q,e.T):policy&&state.stateCache(k,q);
+      return {k,base,cache};
     });
     check(exact(configs[0].base,seed.data.turns)===seed.exact,'種子輸入不符');
     let anchor=initial;
@@ -131,7 +137,11 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
     const pieces=policy?.pieces||[];
     s.stats??=pieces.map(()=>[0,0]);
     const rand=n=>Math.floor(((s.rng=(Math.imul(s.rng,1664525)+1013904223)>>>0)/4294967296)*n);
+    // Double buffer: freeze the completed checkpoint before drawing more RNG.
+    // Commit it with the next admission, atomically replacing the undo list.
+    let previous;
     while(s.attempted<budget&&!s.won){
+      let tick=performance.now();
       const count=Math.min(chunkSize,budget-s.attempted), batch=new Map();
       const rates=s.arms.map(([n,good])=>(good+1)/(n+4));
       const exploit=rates.indexOf(Math.max(...rates));
@@ -188,7 +198,12 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
       // The lease, admission and checkpoint are transactional. Never hold a lock while simulating.
       const entries=[...batch.values()];
       const keys=Buffer.concat(entries.map(v=>Buffer.from(v.key,'hex')));
-      const {mask,stop}=await ask({keys});
+      times.propose+=performance.now()-tick;
+      tick=performance.now();
+      const {mask,stop}=await ask({keys,previous});
+      previous=undefined;
+      times.admit+=performance.now()-tick;
+      tick=performance.now();
       if(stop)return report('superseded');
       const todo=entries.filter((_,i)=>mask[i]);
       s.attempted+=count;
@@ -212,30 +227,35 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
         const score=!e.fixed&&seed.target===water.long&&!z.kill
           ?screenScore(k.evaluate(x,true),seed.target):bound;
         if(!preview&&!better(z.kill,score,s.bestKill,s.best))continue;
-        const q=e.validateNew(k.restore(x));
-        const v=e.T.simulate(q);
-        if((!e.fixed&&!v.native16)||!complete(v,turns.length))continue;
-        const total=v.total-v.turns.at(-1).secondTick;
-        if(total!==score||v.kill!==z.kill||!preview&&!better(v.kill,total,s.bestKill,s.best))continue;
-        const data=e.encode(q);
-        check(exact(inputKey(data),data.turns)===key,'重建動作不符');
-        const decoded=e.decode(data), checked=simulate(e,decoded);
-        check(checked.total===total&&checked.v.kill===v.kill,'精簡輸入重播不符');
-        replay(e,decoded,v);
-        s.verified++;
-        const uid='C'+key.slice(0,20);
-        if(better(v.kill,total,s.bestKill,s.best)){
-          s.best=total;
-          s.effects=edits(p,seed.data,data).effects;
-          s.bestId=uid;
-          s.bestKill=v.kill;
-          anchor=turns;
-        }
-        improvements.push({id:uid,rule:m.rule,tier:seed.tier,target:seed.target,total,needed:seed.needed,kill:v.kill,
-          data,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id});
+        times.screen+=performance.now()-tick;
+        tick=performance.now();
+        try{
+          const q=e.validateNew(k.restore(x));
+          const v=e.T.simulate(q);
+          if((!e.fixed&&!v.native16)||!complete(v,turns.length))continue;
+          const total=v.total-v.turns.at(-1).secondTick;
+          if(total!==score||v.kill!==z.kill||!preview&&!better(v.kill,total,s.bestKill,s.best))continue;
+          const data=e.encode(q);
+          check(exact(inputKey(data),data.turns)===key,'重建動作不符');
+          const decoded=e.decode(data), checked=simulate(e,decoded);
+          check(checked.total===total&&checked.v.kill===v.kill,'精簡輸入重播不符');
+          replay(e,decoded,v);
+          s.verified++;
+          const uid='C'+key.slice(0,20);
+          if(better(v.kill,total,s.bestKill,s.best)){
+            s.best=total;
+            s.effects=edits(p,seed.data,data).effects;
+            s.bestId=uid;
+            s.bestKill=v.kill;
+            anchor=turns;
+          }
+          improvements.push({id:uid,rule:m.rule,tier:seed.tier,target:seed.target,total,needed:seed.needed,kill:v.kill,
+            data,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id});
+        }finally{times.replay+=performance.now()-tick;tick=performance.now()}
       }
-      if(policy)for(const key of ['hits','blocked','probes'])
-        s[key]=before[key]+configs.reduce((sum,c)=>sum+c.cache.stats[key],0);
+      times.screen+=performance.now()-tick;
+      if(policy||e.fixed)for(const key of ['hits','blocked','probes'])
+        s[key]=before[key]+configs.reduce((sum,c)=>sum+(c.cache?.stats[key]??0),0);
       if(metrics){
         metrics.tried+=count;
         metrics.computed+=todo.length-(s.hits+s.blocked-skipped);
@@ -243,7 +263,13 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
         if(improvements.length&&better(s.bestKill,s.best,policy.high.kill,policy.high.total))metrics.wins++;
       }
       s.stale=improvements.length?0:s.stale+1;
+      if(!improvements.length && s.attempted<budget){
+        previous=json(s);
+        continue;
+      }
+      tick=performance.now();
       const {record}=await ask({improvements,checkpoint:s});
+      times.commit+=performance.now()-tick;
       if(record){s.won=true;s.record=record}
     }
     return report(s.won?'won':'done');
@@ -267,6 +293,10 @@ function writer(db,stats,gear){
     });
   };
   function apply(id,owner,target,message){
+    if(message.previous){
+      check(commit.run(message.previous,id,owner).changes===1,'過期工作不可提交');
+      finish.run(owner);
+    }
     if(message.keys){
       if(faster.get(target,target))return {stop:true};
       check(renew.run(id,owner).changes===1,'工作租約已轉移');
@@ -290,7 +320,7 @@ function writer(db,stats,gear){
     return {record:checkpoint.record};
   }
 }
-async function lane(ctx,write,{seed:ref,budget,random,policy},mode,aim){
+async function lane(ctx,pool,write,{seed:ref,budget,random,policy},mode,aim){
   const {db,m,pinned}=ctx,seed=usable(db,ref);
   check(seed.rule===m.rule,'新搜尋不允許沿用舊規則 '+ref);
   const id=jobId(ctx,seed,aim&&aim<seed.target?[mode,policy,aim]:policy?[mode,policy]:mode,random);
@@ -299,20 +329,7 @@ async function lane(ctx,write,{seed:ref,budget,random,policy},mode,aim){
   if(!owner)return run(data);
   try{
     data.initial=usable(db,s.bestId).data.turns;
-    return await new Promise((resolve,reject)=>{
-      const worker=new Worker(__filename,{workerData:data});
-      let result;
-      worker.on('message',message=>{
-        if(message.done){result=message;return}
-        try{worker.postMessage(write(id,owner,seed.target,message))}
-        catch(e){worker.postMessage({error:e.message})}
-      });
-      worker.once('error',reject);
-      worker.once('exit',code=>{
-        if(code||!result||result.error)reject(Error(ref+' '+(result?.error||'worker exit '+code)));
-        else resolve(result.value);
-      });
-    });
+    return await pool.execute(data,message=>write(id,owner,seed.target,message));
   }finally{
     transaction(db,()=>{
       release(db,owner);
@@ -351,11 +368,13 @@ async function solve(ctx,options){
   const stats=options.stats??{};
   Object.assign(stats,{locks:0,waitMs:0,maxWaitMs:0});
   const results=[],jobs=lanes(options),write=writer(ctx.db,stats,options.gear);
+  const pool=ctx.pool??require('./pool.cjs').createPool();
+  const start=performance.now(),cpu=process.cpuUsage();
   let cursor=0;
   async function next(){
     while(cursor<jobs.length){
       try{
-        const r=await lane(ctx,write,jobs[cursor++],mode,options.aim);
+        const r=await lane(ctx,pool,write,jobs[cursor++],mode,options.aim);
         results.push(r);
         if(options.policies&&(r.won||r.status==='superseded'))cursor=jobs.length;
       }catch(err){cursor=jobs.length;throw err}
@@ -363,6 +382,12 @@ async function solve(ctx,options){
   }
   // On failure finish the remaining in-flight transactions before the caller closes SQLite.
   const settled=await Promise.allSettled(Array.from({length:Math.min(workers,jobs.length)},next));
+  if(!ctx.pool)await pool.close();
+  const usage=process.cpuUsage(cpu);
+  stats.solveMs=Math.round(performance.now()-start);
+  stats.cpuMs=Math.round((usage.user+usage.system)/1000);
+  stats.workerMs=Object.fromEntries(['propose','admit','screen','replay','commit'].map(key=>
+    [key,Math.round(results.reduce((total,r)=>total+r.times[key],0))]));
   const failed=settled.find(x=>x.status==='rejected');
   if(failed)throw failed.reason;
   const sum=key=>results.reduce((a,r)=>a+r[key],0);
@@ -373,8 +398,16 @@ async function solve(ctx,options){
     cached:results.filter(r=>r.status==='cached').length,wins:results.filter(r=>r.won).map(r=>r.record),
     top:ranked.slice(0,3).map(({seed,best,gap,attempted,effects})=>({seed,best,gap,attempted,effects}))};
 }
-if(!isMainThread){
-  run(workerData).then(value=>parentPort.postMessage({done:true,value}),
-    e=>parentPort.postMessage({done:true,error:e.message}));
+if(!isMainThread&&workerData?.solver){
+  function listen(){
+    parentPort.once('message',async data=>{
+      try{
+        const value=await run(data);
+        listen();
+        parentPort.postMessage({done:true,value});
+      }catch(e){parentPort.postMessage({done:true,error:e.message})}
+    });
+  }
+  listen();
 }
 module.exports={release,solve,rows,mutate,lanes};

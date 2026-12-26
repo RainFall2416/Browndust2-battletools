@@ -1,7 +1,7 @@
 'use strict';
 // One offline PNG. The live battle and the archived models supply separate
 // action ledgers so that legacy skill codes never become planner skill IDs.
-const TideSheet=(()=>{
+const SolverSheet=(()=>{
   const num=n=>n.toLocaleString('zh-TW',{maximumFractionDigits:2});
   function gear(B,units){
     const stat=x=>(B.labels[x.key]||x.key)+' +'+num(x.value)+x.unit;
@@ -125,4 +125,4 @@ const TideSheet=(()=>{
   }
   return {gear,legacy,live,draw,download};
 })();
-if(typeof module!=='undefined')module.exports=TideSheet;
+if(typeof module!=='undefined')module.exports=SolverSheet;

@@ -1,6 +1,6 @@
 'use strict';
 // The archived raid engines use legacy Chinese names as keys. Translate for display and comparison only.
-const TideName = (() => {
+const SolverName = (() => {
   const names = new Map([
     ['水之统治者亚克·帕罗拉斯', '水之統治者亞克·帕爾拉斯'],
     ['测试靶', '測試靶'],
@@ -35,4 +35,4 @@ const TideName = (() => {
   ]);
   return (name) => names.get(name) ?? name;
 })();
-if (typeof module !== 'undefined') module.exports = TideName;
+if (typeof module !== 'undefined') module.exports = SolverName;

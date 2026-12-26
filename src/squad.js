@@ -1,6 +1,6 @@
 'use strict';
 // Equipped items read from the seven character sheets. Bond IDs are inferred from the panels.
-const TideSquad = {
+const SolverSquad = {
   Refithea: [
     2,
     [
@@ -80,4 +80,4 @@ const TideSquad = {
     ],
   ],
 };
-if (typeof module !== 'undefined') module.exports = TideSquad;
+if (typeof module !== 'undefined') module.exports = SolverSquad;

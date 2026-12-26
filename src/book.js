@@ -1,5 +1,5 @@
 'use strict';
-const TideBook = ((T, data, localName) => {
+const SolverBook = ((T, data, localName) => {
   const { characters } = data.roster,
     { items, labels } = data.gear;
   const rowFor = (costume, level, potential) =>
@@ -235,7 +235,7 @@ const TideBook = ((T, data, localName) => {
       ch = findCharacter(u.name);
     const costumes = order.map((n) => ch.costumes.find((c) => c.costumeId === id + '_' + n));
     const unit=makeUnit({ ...ch, costumes }, new Map(costumes.map((c) => [c.costumeId, rowFor(c, 5, true)])));
-    const presetGear=(typeof module!=='undefined'?require('./squad.js'):TideSquad)[id];
+    const presetGear=(typeof module!=='undefined'?require('./squad.js'):SolverSquad)[id];
     if(presetGear){
       const [bond,pieces]=presetGear;
       const bonus = data.roster.raid15.collection;
@@ -621,8 +621,8 @@ const TideBook = ((T, data, localName) => {
   }
   return { describe, rangeName, rowFor, convert, makeUnit, mount, findCharacter, preset, fromExample, selections, revise };
 })(
-  typeof module !== 'undefined' ? require('./planner.js') : Tide,
-  typeof module !== 'undefined' ? require('./runtime.cjs').get() : TideData,
-  typeof module !== 'undefined' ? require('./names.js') : TideName
+  typeof module !== 'undefined' ? require('./planner.js') : Solver,
+  typeof module !== 'undefined' ? require('./runtime.cjs').get() : SolverData,
+  typeof module !== 'undefined' ? require('./names.js') : SolverName
 );
-if (typeof module !== 'undefined') module.exports = TideBook;
+if (typeof module !== 'undefined') module.exports = SolverBook;

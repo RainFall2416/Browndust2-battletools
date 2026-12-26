@@ -1,6 +1,6 @@
 'use strict';
 // Draw from the current in-memory plan, without avatars, network resources or screenshots.
-function drawTideChart(plan, result) {
+function drawSolverChart(plan, result) {
   const w = 900,
     h = 602,
     gap = 22,
@@ -80,12 +80,12 @@ function drawTideChart(plan, result) {
   );
   for (const [n, v] of result.turns.entries()) {
     const r = plan.rounds[n],
-      width = Tide.widths[plan.mode];
+      width = Solver.widths[plan.mode];
     ctx.save();
     ctx.translate(gap + (n % cols) * (w + gap), 188 + Math.floor(n / cols) * (h + gap));
     rect(0, 0, w, h, '#122337', v.problems.length ? '#a65467' : '#294057', 18);
     print('T' + v.t, 24, 48, 32, mint, 78, 700);
-    print(r.hero ? Tide.heroes[r.hero] : '我方行動', 114, 46, 22, white, 262, 700);
+    print(r.hero ? Solver.heroes[r.hero] : '我方行動', 114, 46, 22, white, 262, 700);
     print(
       'T' + (v.t + 1) + '  ' + (v.boss || r.boss || '無指定首領行動'),
       w - 24,
@@ -104,9 +104,9 @@ function drawTideChart(plan, result) {
       print(row.s.name, 200, y + 27, 19, row.issues.length ? red : mint, 138);
       if (row.b) print('L' + row.b, 345, y + 27, 18, gold, 39);
       print(row.cost + ' SP', 392, y + 27, 17, white, 68);
-      print(Tide.nameAt(plan, r.pos[row.i]), 496, y + 27, 17, row.purged ? red : gray, 36, 500, 'right');
+      print(Solver.nameAt(plan, r.pos[row.i]), 496, y + 27, 17, row.purged ? red : gray, 36, 500, 'right');
     }
-    for (let k = 0; k < Tide.size(plan); k++) {
+    for (let k = 0; k < Solver.size(plan); k++) {
       const x = 535 + (width === 3 ? 68 : 0) + (width - 1 - (k % width)) * 68,
         y = 80 + Math.floor(k / width) * 68;
       const j = v.rows.findIndex((row) => r.pos[row.i] === k),
@@ -116,7 +116,7 @@ function drawTideChart(plan, result) {
       if (row) {
         print(Array.from(plan.units[row.i].name)[0], x + 30, y + 38, 24, white, 39, 700, 'center');
         print(j + 1, x + 55, y + 56, 15, gold, 16, 700, 'right');
-      } else print(Tide.nameAt(plan, k), x + 31, y + 36, 15, gray, 50, 500, 'center');
+      } else print(Solver.nameAt(plan, k), x + 31, y + 36, 15, gray, 50, 500, 'center');
     }
     print('累計  ' + num(v.total), 536, 454, 21, white, 336, 650);
     print(

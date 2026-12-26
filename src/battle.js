@@ -1,5 +1,5 @@
 'use strict';
-const TideBattle = ((data) => {
+const SolverBattle = ((data) => {
   const ref = 22;
   const parts = ['Weapon', 'Armor', 'Helmet', 'Jewelry', 'Gloves'];
   const items = new Map(data?.gear.items.map((w) => [w.weaponId, w]));
@@ -473,6 +473,6 @@ const TideBattle = ((data) => {
     waterRaid,
   };
 })(
-  typeof module !== 'undefined' ? require('./runtime.cjs').get() : typeof TideData !== 'undefined' ? TideData : null
+  typeof module !== 'undefined' ? require('./runtime.cjs').get() : typeof SolverData !== 'undefined' ? SolverData : null
 );
-if (typeof module !== 'undefined') module.exports = TideBattle;
+if (typeof module !== 'undefined') module.exports = SolverBattle;

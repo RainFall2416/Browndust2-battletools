@@ -11,7 +11,7 @@
   const row = (cells, attr = '') =>
     '<tr ' + attr + '>' + cells.map((x) => '<td>' + x + '</td>').join('') + '</tr>';
   const cases = JSON.parse($('data').textContent),
-    T = Tide;
+    T = Solver;
   const caseId=i=>cases[i].id.replace(/^F(\d)$/,'F0$1');
   if(!cases.length){
     $('cases').textContent='本期尚無未達標的可重播方案。';
@@ -284,7 +284,7 @@
     for (const b of $('picks').children) b.classList.toggle('chosen', +b.dataset.pick === i);
     const c = cases[i],
       p = T.clean(c.p);
-    v = tideFinish(T.simulate(p),p);
+    v = solverFinish(T.simulate(p),p);
     if(fixed&&v.kill===c.target&&v.total-v.turns.at(-1).secondTick<p.hp)v.kill=0;
     if (
       (!fixed&&!v.native16) ||
@@ -493,7 +493,7 @@
     else if (d.round != null) draw(+d.round);
     else if (b.id === 'image') {
       const c=cases[selected];
-      TideSheet.download(TideSheet.live(T,c,c.p,v));
+      SolverSheet.download(SolverSheet.live(T,c,c.p,v));
     }
     else if (b.id === 'retry') {
       const j = turn;

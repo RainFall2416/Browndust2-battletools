@@ -9,7 +9,7 @@ const commands={
   theory:'id mask limit','theory-run':'limit',
   'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
   'boss-team':'id file size budget random allow from',
-  loop:'target budget workers batches intervene gear', 'loop-status':'since brief target', 'loop-stop':'target',
+  loop:'cpu target budget workers batches intervene gear', 'loop-status':'since brief target', 'loop-stop':'target',
   hunt:'target aim budget workers seeds turn et random groups offset phase brief gear',compare:'seeds',mix:'seeds take budget workers random',
   cause:'id target et turn slot kind limit since brief',
   constraint:'id target et turn start protect since',
@@ -92,9 +92,7 @@ async function main(argv){
   const refresh=publishes&&ctx.dir===require('./ai/catalog.cjs').active;
   // A theory-only chunk or a deferred award can change either page without
   // allocating a new replay number. Read all counters in one WAL snapshot.
-  const generation=()=>db.prepare('SELECT json_array((SELECT max(num) FROM replay_number),'+
-    '(SELECT max(num) FROM trophy),(SELECT count(*) FROM theory_source),'+
-    '(SELECT count(reason) FROM theory_source),(SELECT sum(cursor) FROM theory_job)) stamp').get().stamp;
+  const generation=()=>require('./ai/publish.cjs').generation(db);
   const before=refresh?generation():null;
   try{
     check(!ctx.frozen||!write,'封存庫只供查詢和重播，請先啟用或新建期別');
@@ -134,7 +132,7 @@ async function main(argv){
       }
       return delta(o.brief?require('./ai/brief.cjs').status(r):r,o.since);
     }
-    if(cmd==='loop'||cmd==='loop-stop')return await require('./ai/loop.cjs').control(ctx,cmd,o,publishHistory);
+    if(cmd==='loop'||cmd==='loop-stop')return await require('./ai/loop.cjs').control(ctx,cmd,o,publishHistory,parse);
     if(cmd==='hunt'){
       if(o.aim!==undefined)check(o.aim%2===1&&o.aim<=o.target,'測試回合超出當期劇本');
       const r=await require('./ai/hunt.cjs').hunt(ctx,o);

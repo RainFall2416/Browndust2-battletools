@@ -74,7 +74,7 @@ function makeReplay(raid13, raid15) {
       const entry = m.lookup[key];
       valid(
         [entry?.SP, entry?.CD].every((n) => Number.isInteger(n) && n >= 0 && n <= 100),
-        '缺少技能費用或冷卻資料 · ' + (typeof module !== 'undefined' ? require('./names.js') : TideName)(key)
+        '缺少技能費用或冷卻資料 · ' + (typeof module !== 'undefined' ? require('./names.js') : SolverName)(key)
       );
     }
     const ev = m.createEvaluator(options);

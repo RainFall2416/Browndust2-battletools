@@ -24,13 +24,13 @@
     const title = c => !c.kill?c.id+' · 開發基準・未擊殺'+(c.invalid?' · 已失效':''):[ c.id.replace(/^F(\d)$/,'F0$1'), 'T'+c.kill, c.title, c.invalid?'已失效':c.id===current?.id?'目前最佳':'曾破紀錄','溢傷 '+digits(c.over)].join('　');
     for (const [i,c] of highlights.entries()) pick.add(new Option(title(c),i));
     function show() {
-      const c = highlights[pick.selectedIndex], p = Tide.clean(c.p), v = tideFinish(Tide.simulate(p),p);
+      const c = highlights[pick.selectedIndex], p = Solver.clean(c.p), v = solverFinish(Solver.simulate(p),p);
       status($('#liveFlag'),c,c.id);
       if(c.rule==='fixed'&&v.kill===c.target&&v.total-v.turns.at(-1).secondTick<p.hp)v.kill=0;
       const ok = (c.rule==='fixed'||v.native16) && !v.errors && v.kill===c.kill && v.turns.length===c.damage.length &&
         v.turns.every((t,j)=>!t.blocked && t.roundDamage===c.damage[j]) && v.total-v.turns.at(-1).secondTick===c.total;
       $('#saveLive').disabled = $('#imageLive').disabled = !ok;
-      $('#imageLive').onclick=()=>TideSheet.download(TideSheet.live(Tide,c,p,v));
+      $('#imageLive').onclick=()=>SolverSheet.download(SolverSheet.live(Solver,c,p,v));
       $('#score').textContent = ok ? c.note+' 逐輪重播一致。'+(c.invalid?'已停用。':!c.kill?'開發基準・未擊殺':'T'+c.kill+' 溢傷 '+digits(c.over)) : '重播不一致，請重新驗證資料。';
       showTheory(live,c);
       const controls = $('#liveTurns'), detail = $('#liveDetail');
@@ -42,7 +42,7 @@
         [...controls.children].forEach((b,i)=>b.classList.toggle('solid',i===j));
         detail.replaceChildren();
         const summary=document.createElement('p');
-        summary.textContent='T'+t.t+'　傷害 '+digits(t.roundDamage)+'　SP '+t.spent+'/'+t.start+'　'+(Tide.heroes[r.hero]||'無英雄行動');
+        summary.textContent='T'+t.t+'　傷害 '+digits(t.roundDamage)+'　SP '+t.spent+'/'+t.start+'　'+(Solver.heroes[r.hero]||'無英雄行動');
         const list=document.createElement('ol');
         for (const i of r.order) {
           const u=p.units[i], a=r.actions[i];
@@ -62,7 +62,7 @@
       draw(v.turns.length-1);
       $('#saveLive').onclick=()=>{
         const link=document.createElement('a');
-        link.href=URL.createObjectURL(new Blob([JSON.stringify({...Tide.recorded(p),name:(c.id+' · '+p.name).slice(0,40)})],{type:'application/json'}));
+        link.href=URL.createObjectURL(new Blob([JSON.stringify({...Solver.recorded(p),name:(c.id+' · '+p.name).slice(0,40)})],{type:'application/json'}));
         link.download='solver-'+c.id+'.json';
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),10000);
@@ -948,7 +948,7 @@
     const plan = H.planFromTrace(rows);
     const wave = rows.filter((r) => r.g === 4);
     // The 0.3 free planner keeps the hero action. Hero damage is still a manual input.
-    const p = TideTeams.convert({
+    const p = SolverTeams.convert({
       skills: tables[active.engine],
       cases: [{ name: active.title, options: active.o, plan }],
     });
@@ -973,7 +973,7 @@
         (t.g === 4 ? '狂潮的直接傷害需手動補充。' : '') +
         (i === 0 ? '歷史方案，匯入後按自由模型估算。' : '');
     });
-    const data = JSON.stringify(Tide.clean(p), null, 2);
+    const data = JSON.stringify(Solver.clean(p), null, 2);
     const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
     const a = document.createElement('a');
     a.download = 'solver-' + pad(id + 1) + '-' + active.title + '.json';
@@ -1001,9 +1001,9 @@
     edit: exportPlan,
     image(){
       pause();
-      const report=TideSheet.legacy(H,active,'R'+(id+1),roles,rows,id===15?payload.reference:null,payload.boss);
+      const report=SolverSheet.legacy(H,active,'R'+(id+1),roles,rows,id===15?payload.reference:null,payload.boss);
       if(id===2)report.invalid=true;
-      TideSheet.download(report);
+      SolverSheet.download(report);
     },
     play,
     present: switchMode,

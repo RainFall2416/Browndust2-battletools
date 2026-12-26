@@ -10,12 +10,12 @@ function node(...args) {
 }
 if(draft){
   node('tools/solver.cjs','status');
-  node('--test','test/core.test.cjs','test/research.test.cjs');
+  node('--test','test/core.test.cjs','test/research.test.cjs','test/performance.test.cjs');
 }else if(id==='water-001'){
   node('--test','test/*.test.cjs');
 }else{
   console.log('驗證當期 '+id+' 與通用引擎。water-001 專用測試隨該期執行。');
   node('tools/solver.cjs','status');
   node('tools/history.cjs','verify');
-  node('--test','test/core.test.cjs','test/research.test.cjs');
+  node('--test','test/core.test.cjs','test/research.test.cjs','test/performance.test.cjs');
 }

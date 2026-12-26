@@ -33,13 +33,13 @@ async function hunt(ctx,{target=ctx.m.target,aim,workers=2,budget=1000,gear,seed
   const results=await require('./solve.cjs').solve(ctx,{seeds:[leader.id],budget,mode:'auto',gear:pool.gear,
     parallel:true,aim,random,workers,stats});
   const sum=k=>results.reduce((n,r)=>n+r[k],0);
-  const computed=sum('computed'),r=results[0],c=seed(db,r.best),hp=m.event.boss.hp;
+  const hits=sum('hits'),blocked=sum('blocked'),computed=sum('computed')-hits-blocked,r=results[0],c=seed(db,r.best),hp=m.event.boss.hp;
   const goal=require('./competition.cjs').threshold(db,record,hp);
   const progress=trend.finish(r);
   progress.gap=Math.max(0,goal-progress.best);
   const win=results.find(x=>x.record);
   return {target,random,workers:results.length,tier,gear:pool.gear,prepared,loadout:inspect(engine(ctx),c,pool.gear),
-    best:number(db,c),leader:number(db,leader),trend:progress,computed,duplicates:sum('duplicates'),hits:0,blocked:0,
+    best:number(db,c),leader:number(db,leader),trend:progress,computed,duplicates:sum('duplicates'),hits,blocked,
     verified:sum('verified'),screened:sum('screened'),kill:r.kill,over:Math.max(0,r.total-hp),gap:goal-r.total,
     record:win?.record,won:!!win,db:stats,efficiency:{perSec:Math.round(1000*computed/Math.max(1,performance.now()-started))}};
 }

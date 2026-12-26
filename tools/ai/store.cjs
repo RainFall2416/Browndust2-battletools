@@ -30,12 +30,32 @@ const extractedRules=new Map([
    '70390d4535941d6cee5255fe7532208fa9de3e07cda0de3b76fe64b560c86d51'],
   ['ef5c15ea8b203d365a9b546d033c521dffd8ebb190e4aff95c6ca136588f4bac',
    '70390d4535941d6cee5255fe7532208fa9de3e07cda0de3b76fe64b560c86d51'],
+  // Reviewed namespace rename and optional fixed search screen. Full replay rules unchanged.
+  ['69e566c306177a96a680f134a9646dcb039bd7ae8202eb26ae7f6d73de3d2f1f',
+   '4ae2edae5edb17a373eb39a5e0f11b004721c38f218510e1b989f490a988f446'],
+  ['49c1e3da39c914eadd63b6e1cef7a1eb8e05f0aca6644ab62dc02ea93fabdaea',
+   '370452a11ad7af4bed070f9ac8bfa0f394461beada1124346a742aca2eba5bb1'],
+  ['18bbf41d8d688809c173a608376665fac9f74ac7f8557ff9c4c03c4dd6c5f32a',
+   '61dc089fdf357e0535cd43e4239fe9a4ebb9006e6e542aa0c047dd5f9418f529'],
+  ['f54476e4a9025a094513814420c5165f71fe7a03574891e0dbac77dff58d76f0',
+   '95ff87bef8f4976a20ce21e51c20fb5706d668fabb54642c1726268997b8e4ec'],
+  ['a76c020c510003c4a7fd6ce7a4a65ba215bddbb406768809a289174ebb5db575',
+   '7b8df07c94e38ec32c9367655201b9e6e7f243982bb4c43e0067789beb13db26'],
+  ['6503e9461d7af4eb868544937af7ddba33e09e934c5438c676d2ce1ac20fb444',
+   '6f967dc9b404745c463b51bc95c06094b4f0cce9c1c8cac5db8c1c2f17d82132'],
+  ['70390d4535941d6cee5255fe7532208fa9de3e07cda0de3b76fe64b560c86d51',
+   '58886628e943784412f66b625626d061921dc4c4e1427d78c8d845b6d4963036'],
+  ['26449c6297dc8ac382e1c3f73b164c714dcac1873fecc065b5d8cc8e8fc4727d',
+   'edbff8a679fc21941f10fba08d0d4fad1ef65f61bf2fc9d4594256d883ab1fdd'],
 ]);
 function matchesLock(actual,pinned){
-  const reviewed=extractedRules.get(pinned.engine);
-  if(reviewed&&(reviewed===actual.engine||extractedRules.get(reviewed)===actual.engine))
-    actual={...actual,engine:pinned.engine};
-  return json(actual)===json(pinned);
+  // Walk only explicitly reviewed forward transitions. All data hashes must still match.
+  let engine=pinned.engine;
+  for(let i=0;engine!==actual.engine && i<extractedRules.size;i++){
+    if(!extractedRules.has(engine))return false;
+    engine=extractedRules.get(engine);
+  }
+  return engine===actual.engine && json({...actual,engine:pinned.engine})===json(pinned);
 }
 function lock(dir,catalogHash){
   const {engine,refinement,workflow}=parse(path.join(dir,'season.json'));

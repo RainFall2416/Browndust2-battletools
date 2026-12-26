@@ -76,9 +76,9 @@ function offline(m){
     return json(meta).slice(0,-1)+',"'+key+'":[\n'+rows.map(r=>json(r)).join(',\n')+'\n]}';
   }
   const {characters,...rosterMeta}=roster, {items,...gearMeta}=gear;
-  return "'use strict';\n// Offline BD2DB numerical snapshot. One line per character or equipment item.\nconst TideData = {\n  roster: "+
+  return "'use strict';\n// Offline BD2DB numerical snapshot. One line per character or equipment item.\nconst SolverData = {\n  roster: "+
     array({...rosterMeta,raid15},'characters',characters)+',\n  gear: '+array({...gearMeta,worn},'items',items)+
-    '\n};\nif (typeof module !== "undefined") module.exports = TideData;\n';
+    '\n};\nif (typeof module !== "undefined") module.exports = SolverData;\n';
 }
 // Seal an existing season without creating a battle model for its successor.
 // Open the original schema read-only first, so archiving cannot award results

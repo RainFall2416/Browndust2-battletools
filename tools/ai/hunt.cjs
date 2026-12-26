@@ -201,7 +201,7 @@ async function hunt(ctx,o){
     verifiedPerMillion:computed?Math.round(sum('verified')*1e6/computed):null,
     fronts,weights:o.phase?undefined:weights,counts};
   return {random,tier,gear,kill:best.kill,loadout:inspect(best.best),leader:label(progress.improved?best.best:global),
-    efficiency,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs)},...(target===water.long?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
+    efficiency,prepared:prepared||undefined,trend:progress,db:{locks:stats.locks,waitMs:Math.round(stats.waitMs),maxWaitMs:Math.ceil(stats.maxWaitMs),solveMs:stats.solveMs,cpuMs:stats.cpuMs,workerMs:stats.workerMs},...(target===water.long?{target,baseline:record?.id,over:best.kill?best.total-hp:0,
       anchor:label(best.seed),locked:true}:{}),workers:Math.min(workers,results.length),available,groups,computed,duplicates:sum('duplicates'),merged,
     hits,blocked,probes:sum('probes'),switches:sum('switches'),grafts:sum('grafts'),
     graftValid:sum('graftValid'),screened:sum('screened'),verified:sum('verified'),

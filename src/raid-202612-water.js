@@ -1,9 +1,9 @@
 'use strict';
 // 202612水會戰王（water-001 / water-v1）專屬規則。換季後與 raid13、raid15 一同歸檔保留重播。
 // 新首領須先驗證機制，再選通用模型或另建當季專屬腳本。
-const TideWater202612 = (() => {
+const SolverWater202612 = (() => {
   const { x, y, kind, near, cross, diamond, diagonal } =
-    typeof TideRaidRules !== 'undefined' ? TideRaidRules : require('./raid-rules');
+    typeof SolverRaidRules !== 'undefined' ? SolverRaidRules : require('./raid-rules');
   const nextActor = (seq, j) => seq[(j + 1) % 8];
   // Only a transformed Moon can legally be cast while its original timer is still running.
   function clearOld(ready, plan, i, t) {
@@ -89,4 +89,4 @@ const TideWater202612 = (() => {
   }
   return Object.freeze({ nextActor, clearOld, hazard, pose, mountainMask, partGuard, gauge, supportRange, createBoards });
 })();
-if (typeof module !== 'undefined') module.exports = TideWater202612;
+if (typeof module !== 'undefined') module.exports = SolverWater202612;

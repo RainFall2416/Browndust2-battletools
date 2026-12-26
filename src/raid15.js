@@ -4,9 +4,9 @@
 // The archive includes one single-ET route. Existing replay callers require two ETs.
 function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = false, { catalog = null, support = '', celia = false, levia = 0, olivier = 0, olstein = 0, wind4 = false, tyr = 0, yozakura = 0, yomi = 0, hikage = 0 } = {}) {
   const { code, kind, stage, loc, parse, x, y, near, cross, diamond, diagonal, relocate, nextPlayerRound, down, baseHit } =
-    typeof TideRaidRules !== 'undefined' ? TideRaidRules : require('./raid-rules');
+    typeof SolverRaidRules !== 'undefined' ? SolverRaidRules : require('./raid-rules');
   const { nextActor, clearOld, hazard, pose, mountainMask, partGuard, gauge, supportRange, createBoards } =
-    typeof TideWater202612 !== 'undefined' ? TideWater202612 : require('./raid-202612-water');
+    typeof SolverWater202612 !== 'undefined' ? SolverWater202612 : require('./raid-202612-water');
   const skills = catalog?.skills;
   const pressurePercent = 100 - (catalog?.boss.pressureHP ?? 50);
   const breakPercent = 100 - (catalog?.boss.breakHP ?? 30);

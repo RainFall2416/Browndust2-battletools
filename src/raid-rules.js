@@ -1,7 +1,7 @@
 'use strict';
 // Shared only by models with the same 5×5 geometry, action encoding, turn parity
 // and per-stage rounding. No boss thresholds, skill IDs or mutable battle state.
-const TideRaidRules = (() => {
+const SolverRaidRules = (() => {
   const code = (k, b = 0) => 4 * k + b,
     kind = (x) => x >> 2,
     stage = (x) => x & 3;
@@ -32,4 +32,4 @@ const TideRaidRules = (() => {
   }
   return Object.freeze({ code, kind, stage, loc, parse, x, y, near, cross, diamond, diagonal, relocate, nextPlayerRound, down, baseHit });
 })();
-if (typeof module !== 'undefined') module.exports = TideRaidRules;
+if (typeof module !== 'undefined') module.exports = SolverRaidRules;

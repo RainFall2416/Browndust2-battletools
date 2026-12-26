@@ -1,7 +1,7 @@
 'use strict';
 (() => {
-  const T = Tide,
-    D = TideTeams,
+  const T = Solver,
+    D = SolverTeams,
     $ = (id) => document.getElementById(id),
     app = $('app'),
     popup = $('popup'),
@@ -35,11 +35,11 @@
     `<label class="check"><input type="checkbox" data-f="${path}" ${v ? 'checked' : ''}>${label}</label>`;
   const script = T.battle.raid?.template;
   const pending = T.battle.raid?.pendingId;
-  const key = pending ? 'tide.draft.'+pending : script ? 'tide.fixed.'+T.battle.raid.fixedId : 'tide.route16.v1',
+  const key = pending ? 'solver.draft.'+pending : script ? 'solver.fixed.'+T.battle.raid.fixedId : 'solver.route16.v1',
     history = [],
     future = [];
   let previousDraft;
-  let p = pending ? T.create() : script ? T.clean(script) : TideSixteen.preset(),
+  let p = pending ? T.create() : script ? T.clean(script) : SolverSixteen.preset(),
     n = 0,
     focus = 0,
     enemy = false,
@@ -55,7 +55,7 @@
     storageBad = false;
   try {
     previousDraft = !pending&&localStorage.getItem('tide.free.v1');
-    const old = localStorage.getItem(key);
+    const old = localStorage.getItem(key) ?? localStorage.getItem(key.replace(/^solver\./,'tide.'));
     if (old && old.length < 3e6) p = T.clean(JSON.parse(old));
   } catch {
     storageBad = true;
@@ -185,7 +185,7 @@
     const chosen = turn.rows.find((x) => x.i === focus),
       covered = chosen ? [...chosen.targets].map(title) : [];
     const issues = turn.problems.length ? turn.problems : [];
-    const actual = res.native16 && TideSixteen.measurement(p, n);
+    const actual = res.native16 && SolverSixteen.measurement(p, n);
     const verdict = res.errors
       ? res.errors + ' 處衝突'
       : res.kill
@@ -434,7 +434,7 @@
         slot = replace ? k : p.units.length;
         modal = 'book';
         dialog('角色與裝備', '<div id="book"></div>', '', true);
-        TideBook.mount($('book'), {
+        SolverBook.mount($('book'), {
           esc, replace, full: !replace && slot >= T.limit(p),
           existing, legacy: existing && D.roster.find(u => u.name === existing.name),
           apply: (u, ids) => beginUnit(u, !ids, ids),
@@ -537,9 +537,9 @@
           if (style==='script'&&script&&mode==='guild') {
             p=T.clean(script);
           }else if (['route16','singleET'].includes(style)&&mode==='guild') {
-            p=TideSixteen.preset(style==='singleET');
+            p=SolverSixteen.preset(style==='singleET');
           }else if (style !== 'copy') {
-            const ex = TideBook.fromExample(D.example(mode));
+            const ex = SolverBook.fromExample(D.example(mode));
             p =
               style === 'empty'
                 ? T.create(mode, [], length)
@@ -750,7 +750,7 @@
       }
       case 'edit':
         slot = k;
-        if (TideBook.findCharacter(p.units[k].name)) return openModal('edit', k);
+        if (SolverBook.findCharacter(p.units[k].name)) return openModal('edit', k);
         return beginUnit(p.units[k], false);
       case 'new':
       case 'team':
@@ -888,7 +888,7 @@
         return editUnit();
       case 'summonShield': {
         const skill = temp.skills[skin];
-        TideSixteen.summonShield(skill, !skill.fx.some(f=>f.kind==='barrier'));
+        SolverSixteen.summonShield(skill, !skill.fx.some(f=>f.kind==='barrier'));
         return editUnit();
       }
       case 'addFx':
@@ -902,7 +902,7 @@
         popup.close();
         return window.print();
       case 'poster':
-        return drawTideChart(p, res).toBlob((blob) => download(blob, 'png'));
+        return drawSolverChart(p, res).toBlob((blob) => download(blob, 'png'));
       case 'borrow':
         if (p.units.length >= T.limit(p)) throw Error('請先移除一位隊員');
         borrowing = true;
@@ -961,7 +961,7 @@
     if (!x) return;
     drag = { kind: x.dataset.drag, i: Number(x.dataset.index) };
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', 'tide');
+    e.dataTransfer.setData('text/plain', 'solver');
   });
   function target(e) {
     return drag && e.target.closest(drag.kind === 'pos' ? '[data-tile]' : '[data-row]');

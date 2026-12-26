@@ -42,4 +42,18 @@ function publish(db,ticket,files){
     Atomics.wait(wait,0,0,waits[attempt]);
   }
 }
-module.exports={issue,pending,publish};
+function generation(db){
+  return db.prepare('SELECT json_array((SELECT max(num) FROM replay_number),'+
+    '(SELECT max(num) FROM trophy),(SELECT count(*) FROM theory_source),'+
+    '(SELECT count(reason) FROM theory_source),(SELECT sum(cursor) FROM theory_job)) stamp').get().stamp;
+}
+// A durable retry survives controller death. An older publisher cannot clear
+// a newer ticket, and an existing file-lock retry keeps its original deadline.
+function queue(db){
+  transaction(db,()=>{
+    const ticket=issue(db);
+    db.prepare("INSERT INTO page_retry VALUES(1,?,'queued','',unixepoch()+60) "+
+      "ON CONFLICT(id) DO UPDATE SET ticket=excluded.ticket").run(ticket);
+  });
+}
+module.exports={issue,pending,publish,generation,queue};
