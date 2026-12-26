@@ -225,6 +225,81 @@ const SolverBattle = ((data) => {
     return { effects, values, id: c.costumeId };
   }
   const read = (meta, key) => (typeof key === 'number' ? key : meta.values[key]);
+  // Coordinates on the enemy board are independent of the incoming attack
+  // area. Each phase explicitly names its active cells. Cell identities persist.
+  const elements=['火','水','風','光','暗'];
+  function arena(input,horizon){
+    const ok=(b,label)=>{if(!b)throw Error('首領部位設定無效 · '+label)};
+    const num=(v,max=100)=>Number.isFinite(v)&&v>=0&&v<=max;
+    const cell=n=>Number.isInteger(n)&&n>=0&&n<25;
+    const fields=(o,keys)=>ok(o&&typeof o==='object'&&!Array.isArray(o)&&
+      Object.keys(o).every(k=>keys.includes(k)),'未知欄位');
+    fields(input,['phases','moves','entities']);
+    ok(input.entities===undefined||Array.isArray(input.entities)&&!input.entities.length,'動態召喚尚未啟用');
+    ok(Array.isArray(input.phases)&&input.phases.length>0&&input.phases.length<=horizon,'階段');
+    let last=0;
+    const phases=input.phases.map(q=>{
+      fields(q,['turn','element','match','parts']);
+      ok(Number.isInteger(q.turn)&&q.turn%2===1&&q.turn>last&&q.turn<=horizon*2-1&&(last||q.turn===1),'轉相回合');
+      last=q.turn;
+      ok(elements.includes(q.element)||q.element==='無','屬性未確認');
+      const match={};
+      if(q.element!=='無'){
+        fields(q.match,elements);
+        for(const k of elements){
+          const v=q.match[k];
+          fields(v,['out','in','bonus']);
+          ok(num(v.out)&&num(v.in)&&typeof v.bonus==='boolean','相剋倍率 '+k);
+          match[k]={out:v.out,in:v.in,bonus:v.bonus};
+        }
+      }else ok(q.match===undefined||q.match&&typeof q.match==='object'&&!Array.isArray(q.match)&&!Object.keys(q.match).length,'無屬性不可指定相剋');
+      const seen=new Set();
+      ok(Array.isArray(q.parts)&&q.parts.length>0&&q.parts.length<=25,'有效格');
+      const parts=q.parts.map(a=>{
+        fields(a,['cell','weak','scale','def']);
+        ok(cell(a.cell)&&!seen.has(a.cell)&&num(a.weak??1)&&(a.weak??1)>=1&&num(a.scale??1)&&
+          (a.def===undefined||num(a.def)),'部位或倍率');
+        seen.add(a.cell);
+        return {cell:a.cell,weak:a.weak??1,scale:a.scale??1,...(a.def===undefined?{}:{def:a.def})};
+      }).sort((a,b)=>a.cell-b.cell);
+      return {turn:last,element:q.element,match,parts};
+    });
+    const moves={};
+    ok(input.moves===undefined||input.moves&&typeof input.moves==='object'&&!Array.isArray(input.moves),'技能形狀');
+    for(const [key,v] of Object.entries(input.moves??{})){
+      ok(key.length<=80&&key.length>0&&!(key in Object.prototype),'技能代號');
+      fields(v,['target','offsets','cell']);
+      ok(['front','skip','back','fixed','all'].includes(v.target)&&(v.target!=='fixed'||cell(v.cell)),'鎖定');
+      const offsets=v.offsets??[[0,0]];
+      ok(Array.isArray(offsets)&&offsets.length&&offsets.length<=25&&
+        offsets.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(x=>Number.isInteger(x)&&Math.abs(x)<=4))&&
+        new Set(offsets.map(a=>a.join())).size===offsets.length,'範圍');
+      moves[key]={target:v.target,offsets:offsets.map(a=>a.slice()),...(v.target==='fixed'?{cell:v.cell}:{})};
+    }
+    return {phases,moves,entities:[]};
+  }
+  function targets(field,phase,pos,u,s,a){
+    const id=a.id>0?s.skinId:'normal';
+    const move=field.moves[id+':'+(a.b||0)]??field.moves[a.id>0?id:'normal:'+u.name]??field.moves[id];
+    if(a.id<0)return [];
+    if(!move&&a.id>0){
+      if(!s.hits||!s.power&&['自己','我方'].includes(skins.get(id)?.target))return [];
+      throw Error('未確認技能範圍 '+id);
+    }
+    const {target='front',offsets=[[0,0]],cell}=move??{};
+    if(target==='all')return phase.parts;
+    const y=Math.floor(pos/5),row=phase.parts.filter(z=>Math.floor(z.cell/5)===y);
+    const anchor=target==='fixed'?cell:row.at(target==='skip'?1:target==='back'?-1:0)?.cell;
+    if(anchor===undefined)return [];
+    const result=[];
+    for(const [dx,dy] of offsets){
+      const x=anchor%5+dx,r=Math.floor(anchor/5)+dy;
+      if(x<0||x>=5||r<0||r>=5)continue;
+      const part=phase.parts.find(p=>p.cell===r*5+x);
+      if(part)result.push(part);
+    }
+    return result;
+  }
   function enemies() {
     return Array.from({ length: 25 }, () => ({
       chain: 0,
@@ -460,7 +535,7 @@ const SolverBattle = ((data) => {
     snapshot, raidTier, carryTier, tierNames,
     info,
     read,
-    enemies,
+    arena,targets,enemies,
     nextPhase,
     status,
     power,

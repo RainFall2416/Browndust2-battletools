@@ -347,6 +347,11 @@ const Solver = (() => {
         };
       }),
     }));
+    if(obj.arena!==undefined){
+      ok(!p.waterRaid&&p.mode==='guild','部位劇本與模式不相容');
+      p.arena=B.arena(obj.arena,p.rounds.length);
+    }
+    if(obj.neutral===true&&!p.waterRaid&&!p.arena)p.neutral=true;
     return deployET(p);
   }
 
@@ -395,6 +400,7 @@ const Solver = (() => {
       r.gearLog=v.gearLog;
       r.combatLog={t:v.t,start:v.start,spent:v.spent,end:v.end,damage:v.roundDamage,total:v.total,gauge:v.gauge,
           ...(v.arrival?{arrival:v.arrival}:{}),
+          ...(v.phase?{phase:v.phase,element:v.element,entities:v.entities}:{}),
           hero:heroes[r.hero],heroDamage:v.heroDamage||0,heroDot:v.heroDot||0,blocked:!!v.blocked,problems:v.problems,boss:v.boss||r.boss,
         rows:v.rows.map(({i,s,opening,live,final,hpBefore,hpAfterHit,hp,purged,damage,dot,pressureCount,cost,b,
           hit,shieldBefore,absorbed,incoming,healed,shield,links,parts})=>({
@@ -459,6 +465,9 @@ const Solver = (() => {
       const t = 2 * roundIndex + 1,
         seq = active(p, r, t).filter(i=>health[i]!==0),
         problems = [];
+      const phase=p.arena?.phases.findLast(x=>x.turn<=t);
+      const parts=phase&&new Map(phase.parts.map(z=>[z.cell,z]));
+      const matchup=u=>phase?.match[u.attribute];
       const start = sp,
         gauge = Math.min(1000, links + Math.min(100, (total * 100) / p.hp) * 75);
       const gearLog=panels?.[roundIndex]??B.snapshot(p,r),units=p.units.map((u,i)=>({...u,...gearLog[i].panel}));
@@ -486,29 +495,32 @@ const Solver = (() => {
           .reduce((v, f) => v + f.amount, 0);
       const attack=(i,at=t)=>B.floor(units[i].atk*(1+(sum(i,'atk',at)+sum(i,'physical',at)+sum(i,'magic',at))/100));
       const shield=(i,at)=>on(i,at).reduce((n,f)=>n+(f.shields?(f.shields[i]??f.grant):0),0);
-      function strike(i,z,at,raw,weak,type,dot=false,basic=false,forced=false){
+      function strike(i,z,at,raw,weak,type,dot=false,basic=false,forced=false,part){
         if(type==='constant')return raw;
         const u=units[i],plus=k=>sum(i,k,at);
         const rate=u.rate+plus('rate'),crit=Math.min(10000,u.crit+plus('crit')+Math.max(0,rate-100)*6);
         const chance=type==='fixed'?0:p.allCrit||guaranteed||forced?1:Math.min(1,rate/100);
         const element = p.waterRaid && B.waterElement(u.attribute);
-        const prop = element && !element.wind ? 1 + element.prop : 1 + (u.prop+plus('prop')+plus('light'))/100;
+        const match=matchup(u);
+        const bonus=(u.prop+plus('prop')+plus('light'))/100;
+        const prop=phase?(match?.out??1)+(match?.bonus?bonus:0):p.neutral?1:
+          element&&!element.wind?1+element.prop:1+bonus;
         const key=u.atkType==='魔'?'MDEF':'DEF';
         const reduction=z.debuffs.filter(x=>x.key===key&&x.end>at).reduce((v,x)=>v+x.value,0);
-        const def=['fixed','pure'].includes(type)?0:Math.max(0,p.def-reduction);
+        const def=['fixed','pure'].includes(type)?0:Math.max(0,(part?.def??p.def)-reduction);
         const chainBuff=z.debuffs.filter(d=>d.key==='chain'&&d.end>at).reduce((v,d)=>v+d.value,0);
         const chain=1+Math.min(100,z.chain)*(p.chain+(z.chainEnd>at?3:0)+plus('chainPower')+chainBuff)/100;
         const amp=plus('boost')+(z.chain>=10?plus('combo'):0)+(z.chain<=5?plus('lowCombo'):0)+(domain?.end>at?domain.amp:0)
           + B.vulnerability(z,at,u,dot,basic)+(p.waterRaid&&at>=4&&at<12?100:0);
         const base=chance*B.floor(B.floor(raw*(1+crit/100))*prop)+(1-chance)*B.floor(raw*prop);
         const armor=z.guardUntil>at?.1:1;
-        return B.floor(B.floor(base*(1-def/100)*chain*(weak?2:1))*r.scale/100*(1+amp/100)*armor);
+        return B.floor(B.floor(base*(1-def/100)*chain*(part?.weak??(weak?2:1))*(part?.scale??1))*r.scale/100*(1+amp/100)*armor);
       }
       function tick(at){
         let amount=0;
-        for(const z of cells)for(const d of z.dots)if(d.end>at){
+        for(const [tile,z] of cells.entries())for(const d of z.dots)if(d.end>at&&(!parts||parts.has(tile))){
           const raw=B.floor(attack(d.source,at)*d.layers*d.power/100);
-          const value=strike(d.source,z,at,raw,d.weak,d.damageType,true);
+          const value=strike(d.source,z,at,raw,d.weak,d.damageType,true,false,false,parts?.get(tile));
           amount+=value;
           const actor=rows.find(x=>x.i===d.source);
           if(actor)actor.dot+=value;
@@ -677,7 +689,8 @@ const Solver = (() => {
         const type=direct?.meta.damageType;
         row.damage=0;
         row.links=0;
-        const targets=(p.waterRaid&&B.waterTargets(u,r.pos[i],s,a))||range(a.parts).map(z=>({z,weak:z<a.weak}));
+        const targets=phase?B.targets(p.arena,phase,r.pos[i],u,s,a).map(part=>({z:part.cell,weak:part.weak>1,part})):
+          (p.waterRaid&&B.waterTargets(u,r.pos[i],s,a))||range(a.parts).map(z=>({z,weak:z<a.weak}));
         // All tiles of a multi-target hit resolve together. Only subsequent hits get the guarantee.
         const forcedAt = p.waterRaid && !guaranteed ? B.critFrom(targets, z=>cells[z].chain, added) : Infinity;
         row.fromChain=cells[targets[0]?.z??0].chain;
@@ -694,14 +707,15 @@ const Solver = (() => {
             if(type==='hpShield')raw=B.floor((u.hp*power+shield(i,t)*B.read(meta,direct.params.shieldValue))/100);
             if(type==='constant')raw=power;
             if(type==='hp' && direct.params.scaleSource==='target')raw=B.floor(p.hp*power/100);
-            row.damage+=strike(i,z,t,raw,weak,type,false,a.id===0,h>=forcedAt);
+            row.damage+=strike(i,z,t,raw,weak,type,false,a.id===0,h>=forcedAt,targets[part].part);
             row.links+=added;
             z.chain+=added;
             if(!h)apply('afterFirstHit');
           }
           apply('turnEndBeforeNextTurn');
           apply('afterAction');
-          if (!panels) row.parts.push({tile,weak,before,after:z.chain,bleed,damage:row.damage-startDamage});
+          if (!panels) row.parts.push({tile,weak,before,after:z.chain,bleed,damage:row.damage-startDamage,
+            ...(phase?{multiplier:targets[part].part.weak,scale:targets[part].part.scale}:{})});
         }
         if (hits >= forcedAt) guaranteed = true;
         if (!panels) {
@@ -745,7 +759,7 @@ const Solver = (() => {
           const magic=r.incomingType==='魔';
           const guard=clearFirst?1:on(i,t+1).filter(f=>['barrier',magic?'magicGuard':'physicalGuard'].includes(f.kind))
             .reduce((v,f)=>v*(1-clamp(f.amount,0,100)/100),1);
-          const element=p.waterRaid?B.waterElement(units[i].attribute).incoming:1;
+          const element=p.waterRaid?B.waterElement(units[i].attribute).incoming:(matchup(units[i])?.in??1);
           let incoming=B.floor(r.incoming*(1-Math.min(90,magic?units[i].mr:units[i].def)/100)*guard*element);
           for(const f of on(i,t+1))if(f.shields&&!clearFirst){
             const left=f.shields[i]??f.grant, used=Math.min(left,incoming);
@@ -807,6 +821,7 @@ const Solver = (() => {
       }
       turns.push({
         t,
+        ...(phase?{element:phase.element,phase:phase.turn,entities:[]}:{}),
         rows,
         start,
         spent,

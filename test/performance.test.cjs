@@ -55,3 +55,68 @@ test('fixed screening agrees with full replays on valid, fatal, illegal and earl
   }
   assert(legal&&rejected&&blocked&&early);
 });
+
+test('multipart masks, phase transitions and five measured matchups agree with full replay',()=>{
+  const id='board',elements=['火','水','風','光','暗'];
+  const parts=[{cell:10},{cell:11,weak:2},{cell:13},{cell:15}];
+  const arena={phases:[{turn:1,element:'無',parts},{turn:3,element:'無',parts:[{cell:11}]}],
+    moves:{normal:{target:'front',offsets:[[0,0],[1,0],[2,0],[-1,0]]}}};
+  const model={id,engine:'fixed-v1',catalog:'test',scope:'parts-v1',allCrit:true,arena,
+    boss:{name:'分區',hp:99999999,def:0,initial:15,regen:6,normal:1,chain:10},
+    rounds:[1,3].map(()=>({boss:'測試',area:[12],incoming:100,incomingType:'物',clear:0,delta:0,scale:100})),
+    team:[{name:'拉德爾',skills:[]}],seeds:[{pos:[[12],[12]]}]};
+  const [p]=initial(model,id),e=adapter({event:{template:p}}),B=e.T.battle;
+  const baseline=e.T.simulate(p),a=baseline.turns[0].rows[0];
+  assert.deepEqual(a.parts.map(x=>x.tile),[10,11]);
+  assert.equal(a.parts[1].damage,2*a.parts[0].damage);
+  assert.deepEqual(baseline.turns[1].rows[0].parts.map(x=>x.tile),[11]);
+  const moved=structuredClone(p);
+  moved.arena.phases[0].parts[1].weak=1;
+  moved.arena.phases[0].parts[2].weak=2;
+  assert.equal(e.T.simulate(moved).turns[0].roundDamage,a.damage-a.parts[0].damage);
+  const targets=(move,at=12)=>B.targets({moves:{normal:move}},p.arena.phases[0],at,p.units[0],{},{id:0}).map(x=>x.cell);
+  assert.deepEqual(targets({target:'skip'}),[11]);
+  assert.deepEqual(targets({target:'back'}),[13]);
+  assert.deepEqual(targets({target:'fixed',cell:14,offsets:[[1,0],[0,0]]}),[]);
+  assert.deepEqual(targets({target:'all'}),[10,11,13,15]);
+  assert.deepEqual(targets({target:'front'},0),[]);
+  p.units[0].prop=80;
+  assert.equal(e.T.simulate(p).total,baseline.total);
+  for(const element of elements)for(const bonus of [true,false]){
+    const q=structuredClone(p),phase=q.arena.phases[0];
+    phase.element=element;
+    phase.match=Object.fromEntries(elements.map(k=>[k,{out:bonus?1.5:1,in:bonus?2:1,bonus}]));
+    const v=e.T.simulate(q),first=v.turns[0].rows[0];
+    assert.equal(first.damage>2*a.damage,bonus);
+    if(!bonus)assert.equal(first.damage,a.damage);
+    assert.equal(first.incoming,a.incoming*(bonus?2:1));
+    assert.equal(v.turns[1].roundDamage,baseline.turns[1].roundDamage);
+    const k=adapter({event:{template:q}}).prepare(q);
+    assert.equal(fixedCache(k,q,e.T).evaluate(k.input).total,v.total);
+    assert.equal(e.T.simulate(e.T.clean(JSON.parse(JSON.stringify(e.T.recorded(q))))).total,v.total);
+  }
+  const bad=phase=>()=>B.arena({...arena,phases:[phase]},2);
+  assert.throws(bad({turn:1,element:'火',parts}));
+  assert.throws(bad({turn:1,element:'無',parts:[parts[0],parts[0]]}));
+  assert.throws(bad({turn:2,element:'無',parts}));
+  assert.throws(()=>B.arena({...arena,entities:[{}]},2),/召喚/);
+});
+test('exclusive equipment rolls use both item menus and unordered triples without rewriting extra',()=>{
+  const B=require('../src/planner.js').battle,{rolls}=require('../tools/ai/loadout.cjs');
+  let count=0;
+  for(const w of B.items.values()){
+    if(!w.characterId||!w.extra.length)continue;
+    const before=JSON.stringify(w.extra),n=w.sub.length;
+    const opts=[...rolls(w)];
+    assert.equal(opts.length,w.main1.length*w.main2.length*n*(n+1)*(n+2)/6);
+    assert.equal(new Set(opts.map(x=>JSON.stringify(x))).size,opts.length);
+    for(const x of opts){
+      assert.equal(x.subs.length,3);
+      assert(w.main1.some(a=>a.key===x.main1)&&w.main2.some(a=>a.key===x.main2));
+      assert(!('extra' in x));
+    }
+    assert.equal(JSON.stringify(w.extra),before);
+    count++;
+  }
+  assert(count>0);
+});

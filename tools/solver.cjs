@@ -6,11 +6,12 @@ const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
 const inventory=require('./ai/inventory.cjs');
 const commands={
   'preview-status':'brief','preview-prepare':'group','preview-confirm':'id revision','preview-resume':'',
+  tune:'id slot budget offset',evolve:'id from slot allow skill turn budget random',
   theory:'id mask limit','theory-run':'limit',
   'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
   'boss-team':'id file size budget random allow from',
   loop:'cpu target budget workers batches intervene gear', 'loop-status':'since brief target', 'loop-stop':'target',
-  hunt:'target aim budget workers seeds turn et random groups offset phase brief gear',compare:'seeds',mix:'seeds take budget workers random',
+  hunt:'target aim develop budget workers seeds turn et random groups offset phase brief gear',compare:'seeds',mix:'seeds take budget workers random',
   cause:'id target et turn slot kind limit since brief',
   constraint:'id target et turn start protect since',
   reverse:'id focus target et turn damage round sp links start protect budget since',
@@ -34,7 +35,7 @@ function parse(argv){
   for(const [k,v] of Object.entries(values)){
     if(k==='brief')continue;
     check(v.length>0,'不可留空 '+k);
-    if([...inventory.fields,'mask','target','aim','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','batches','intervene','focus','size','groups','offset','slot','damage','round','sp','links','start','protect'].includes(k)){
+    if([...inventory.fields,'mask','target','aim','et','crit','limit','turn','level','potential','workers','budget','random','benchmark','rounds','batches','intervene','focus','size','groups','develop','offset','slot','damage','round','sp','links','start','protect'].includes(k)){
       check(/^\d+$/.test(v)&&Number.isSafeInteger(+v),'需為正整數或零 '+k);
       values[k]=+v;
     }
@@ -81,7 +82,7 @@ async function main(argv){
     if(['loop-status','loop-stop'].includes(cmd))return delta({...pending,loops:[],jobs:0},o.since);
     throw Error('本期尚未啟用，請先建檔。'+pending.next);
   }
-  const write=['solve','challenge','mix','hunt','reverse','explore'].includes(cmd);
+  const write=['tune','evolve','solve','challenge','mix','hunt','reverse','explore'].includes(cmd);
   const ctx=open(o.season,write||cmd.startsWith('preview-')||cmd.startsWith('theory')||cmd==='loop'||cmd==='season-new'||cmd==='compare'||cmd==='cause'||cmd==='constraint');
   const {db,m,scope}=ctx;
   const season=m.id;
@@ -133,7 +134,12 @@ async function main(argv){
       return delta(o.brief?require('./ai/brief.cjs').status(r):r,o.since);
     }
     if(cmd==='loop'||cmd==='loop-stop')return await require('./ai/loop.cjs').control(ctx,cmd,o,publishHistory,parse);
+    if(cmd==='tune'||cmd==='evolve'){
+      check(o.id,'請指定當期有效 --id');
+      return cmd==='tune'?require('./ai/loadout.cjs').tune(ctx,o):require('./ai/evolve.cjs').evolve(ctx,o);
+    }
     if(cmd==='hunt'){
+      check(fixed||o.develop===undefined,'develop 僅適用固定劇本');
       if(o.aim!==undefined)check(o.aim%2===1&&o.aim<=o.target,'測試回合超出當期劇本');
       const r=await require('./ai/hunt.cjs').hunt(ctx,o);
       if(o.aim){
@@ -191,8 +197,8 @@ async function main(argv){
         check(o.id,'需要 --id');
         const {owner,value}=c.one(cmd==='gear'?'gear':'costume',o.id);
         if(cmd==='gear'){
-          const {name,part,main1,main2,sub,fixedRef}=value;
-          return {season,id:o.id,owner,name,part,main1,main2,fixedRef,sub:sub.map(t=>t.key)};
+          const {name,part,main1,main2,sub,fixedRef,extra}=value;
+          return {season,id:o.id,owner,name,part,main1,main2,fixedRef,extra,sub:sub.map(t=>t.key)};
         }
         const v=value.rows.find(r=>r.level===(o.level??5)&&+r.potential===(o.potential??1));
         check(v,'等級 0～5，潛能 0 或 1');

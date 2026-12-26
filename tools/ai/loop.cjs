@@ -202,6 +202,18 @@ async function control(ctx,cmd,{target,budget=400000,workers:limit,batches,inter
       perf.searchMs+=searchMs;
       perf.solveMs+=z.db.solveMs;
       perf.cpuMs+=z.db.cpuMs;
+      if(fixed&&due(z.trend,interval)&&!stopped()){
+        const round=info.rounds++;
+        const tactic=info.tactic={cycle:info.cycle+1,stage:'tune',seed:z.best};
+        try{
+          Object.assign(tactic,require('./evolve.cjs').develop(ctx,z.best,44,z.random,round,stopped));
+          tactic.stage='done';
+        }catch(error){
+          if(!/SQLITE_BUSY|database is locked|候選仍在搜尋中/i.test(error.message))throw error;
+          info.busyRetries++;
+          tactic.stage='busy';
+        }
+      }
       const mark=performance.now();
       if(db.prepare('SELECT 1 FROM unfinished LIMIT 1').get()){
         try{require('./theory.cjs').drain(ctx,64)}
@@ -230,7 +242,7 @@ async function control(ctx,cmd,{target,budget=400000,workers:limit,batches,inter
       info.computed+=z.computed;
       info.verified+=z.verified;
       const cpuPct=Math.round(1000*z.db.cpuMs/Math.max(1,z.db.solveMs*load.cores))/10;
-      info.last={turn:info.turn,searchMs,theoryMs,cpuPct,...cpuLoad,elapsedMs:Date.now()-info.batchStarted,workers:z.workers,db:z.db,
+      info.last={teams:z.teams,turn:info.turn,searchMs,theoryMs,cpuPct,...cpuLoad,elapsedMs:Date.now()-info.batchStarted,workers:z.workers,db:z.db,
         perSec:z.efficiency.perSec,counts:z.efficiency.counts,best:z.best,kill:z.kill,over:z.over,gap:z.gap,verified:z.verified,record:z.record};
       if(!fixed&&due(z.trend,interval)&&!stopped()){
         try{next=intervene(info,run,stopped)}

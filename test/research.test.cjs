@@ -188,7 +188,7 @@ test('single-neutral ignores property and light bonuses, but keeps other effects
   assert.throws(()=>send('boss-probe',{...spec,boss:{...spec.boss,weak:[1]}}),/不支援/);
   spec.team[0]={name:'艾瑞克',skills:[{id:'Alec_1',level:5,potential:true}],
     training:{bond:'Alec_1',atk:0,hp:0,rate:0}};
-  assert.throws(()=>send('boss-probe',spec),/含屬性增傷/);
+  assert(send('boss-probe',spec).firstSeedModel.length>0);
   for(const skill of ['Morpeah_1','Morpeah_2']){
     spec.team[0]={name:'墨菲亞',skills:[{id:skill,level:5,potential:true}]};
     assert.throws(()=>send('boss-probe',spec),/未支援效果/);
@@ -338,4 +338,69 @@ test('archive before the new boss is known, then activate only after verificatio
   assert.equal(run('season-activate --id pending-01').active,'pending-01');
   assert.equal(run('status').stage,'preview');
   assert(run('verify --season old-01 --id F1','history').ok);
+});
+
+test('parts squads keep grades across refitting, replacement, crossover and parallel search',t=>{
+  const {run,send}=sandbox(t);
+  const id='parts-01',spec=model(id);
+  spec.scope='parts-v1';
+  spec.arena={phases:[{turn:1,element:'無',parts:Array.from({length:25},(_,cell)=>({cell,weak:cell%5===0?2:1}))}],
+    moves:{Lathel_1:{target:'front',offsets:[[0,0],[1,0]]},Justia_2:{target:'front'},Alec_1:{target:'all'}}};
+  const B=require('../src/planner.js').battle;
+  const {gear}=require('../tools/ai/refinement.cjs');
+  spec.team=spec.team.map(u=>({...u,...gear(B,B.characters.get(u.name),false,true,false)}));
+  for(const u of spec.team)for(const a of u.equipment)a.subs=Array(3).fill('HP');
+  run('boss-init --id '+id);
+  const {team,...script}=spec;
+  const draft=send('boss-team',script);
+  assert(draft.top[0]?.valid);
+  const probe=send('boss-probe',spec);
+  send('boss-log',{id,traces:[{...trace,turns:probe.firstSeedModel}]});
+  send('boss-lock',spec);
+  run('season-activate --id '+id);
+  const a=run('tune --id F1 --budget 16');
+  assert(a.delta>0&&a.verified&&a.slots===10);
+  run('verify --id '+a.id,'history');
+  const b=run('evolve --id F1 --slot 1 --allow 艾瑞克 --skill Alec_1 --budget 3');
+  assert(b.top.length);
+  const alt=b.top[0].id;
+  run('verify --id '+alt,'history');
+  const result=run('hunt --seeds F1,'+alt+' --target 13 --budget 40 --workers 2');
+  assert.equal(result.teams.length,2);
+  assert.deepEqual(result.teams.map(t=>t.budget),[20,20]);
+  const mix=run('evolve --id '+a.id+' --from '+alt+' --turn 3 --slot 1 --budget 6');
+  assert(mix.top.some(r=>r.graft&&r.turn===3));
+  assert.throws(()=>run('evolve --id '+a.id+' --from '+alt+' --turn 2'),/奇數/);
+  run('verify --id '+mix.top[0].id,'history');
+  const auto=run('hunt --groups 3 --budget 64 --workers 2 --random 151');
+  assert(auto.teams.length>=2);
+  assert.equal(auto.teams.reduce((n,x)=>n+x.budget,0),64);
+  assert.equal(auto.teams.reduce((n,x)=>n+x.computed,0),auto.computed);
+  const joint=run('hunt --develop 14 --budget 64 --workers 2 --random 77 --brief');
+  assert.equal(joint.teams.reduce((n,x)=>n+x.budget,joint.development.computed),64);
+  assert.equal(run('preview-status --season '+id).records,0);
+  const upgraded=run('hunt --weapon24 1 --ring24 1 --gloves24 1 --budget 24 --workers 1');
+  assert.deepEqual(upgraded.loadout.used,[1,1,1]);
+  const fit=run('tune --id '+upgraded.best+' --budget 6');
+  assert.notEqual(fit.group,a.group);
+  assert.throws(()=>run('hunt --seeds '+a.id+','+fit.id+' --budget 32'),/同級/);
+  assert.throws(()=>run('evolve --id '+a.id+' --from '+fit.id+' --budget 3'),/同級/);
+  run('verify --id '+fit.id,'history');
+});
+
+test('stalled fixed loop invokes local gear and roster exploration without changing grades',t=>{
+  const {run,send}=sandbox(t);
+  const id='stall-01',spec=model(id);
+  spec.team=[{name:'拉德爾',skills:[]}];
+  run('boss-init --id '+id);
+  const probe=send('boss-probe',spec);
+  send('boss-log',{id,traces:[{...trace,turns:probe.firstSeedModel}]});
+  send('boss-lock',spec);
+  run('season-activate --id '+id);
+  const loop=run('loop --budget 16 --batches 2 --workers 1 --intervene 2');
+  assert.equal(loop.tactic.stage,'done');
+  assert.equal(loop.tactic.fit.computed,0);
+  assert(loop.tactic.valid>0);
+  assert.deepEqual(loop.loadout.used,[0,0,0]);
+  run('verify --id '+loop.tactic.team,'history');
 });

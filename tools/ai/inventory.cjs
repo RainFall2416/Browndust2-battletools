@@ -90,7 +90,8 @@ function fixed(m){
     const p=structuredClone(old.decode(d));
     if(d.primary===undefined){
       check(!d.profile&&d.ref===undefined,'缺少固定劇本分配');
-      return p;
+      if(!d.units.some(row=>row.length>1))return p;
+      d={...d,ref:23,primary:original[1],profile:{weapon:original[0],gloves:original[2]}};
     }
     const s=[d.profile?.weapon??[],d.primary,d.profile?.gloves??[]];
     check(d.ref===23&&s.every(Array.isArray),'固定劇本配裝格式錯誤');

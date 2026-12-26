@@ -65,3 +65,13 @@ test('auto loop, tactical interventions, groups and resumes enforce independent 
   assert.equal(cli('loop-status --target 13 --brief').loops[0].gear,high.gear);
   assert.equal(cli('hunt --budget 32'+flags).prepared,undefined);
 });
+
+test('fixed-grade rolls accept a legal water kill below the record threshold',()=>{
+  const fit=cli('tune --id F501 --budget 12');
+  assert(fit.valid>0);
+  assert.equal(fit.kill,15);
+  const {grades}=require('../tools/ai/competition.cjs');
+  const child=get(db,fit.id);
+  assert.equal(grades(m,child.data),grades(m,get(db,'F501').data));
+  verifyPlan(e,child,m);
+});

@@ -1,5 +1,5 @@
 'use strict';
-// A fixed turn script with one non-weak target. Never infer a boss from another season.
+// A verified turn script. Legacy single-neutral plans keep their original codec.
 const {check,json}=require('./catalog.cjs');
 function fields(obj,required,optional=[]){
   check(obj&&typeof obj==='object'&&!Array.isArray(obj),'設定須為物件');
@@ -8,9 +8,10 @@ function fields(obj,required,optional=[]){
 }
 function initial(profile,id){
   const T=require('../../src/planner.js'),B=require('../../src/book.js');
-  fields(profile,['id','engine','catalog','boss','rounds','team','allCrit','scope'],['target','seeds','benchmark','conclusions']);
-  check(profile.id===id&&profile.engine==='fixed-v1'&&profile.scope==='single-neutral','需明確指定本期 ID、fixed-v1 與 single-neutral');
+  fields(profile,['id','engine','catalog','boss','rounds','team','allCrit','scope'],['target','seeds','benchmark','conclusions','arena']);
+  check(profile.id===id&&profile.engine==='fixed-v1'&&['single-neutral','parts-v1'].includes(profile.scope),'需明確指定本期 ID、fixed-v1 與適用範圍');
   const {target,boss,team,rounds,allCrit}=profile;
+  check((profile.scope==='parts-v1')===(profile.arena!==undefined),'parts-v1 必須提供 arena，單體劇本不可附加部位');
   check(Array.isArray(rounds)&&rounds.length>=1&&rounds.length<=20,'需列出 1～20 輪完整敵方行動');
   check(target===undefined||target===rounds.length*2-1,'舊版 target 與劇本長度不符');
   fields(boss,['name','hp','def','initial','regen','normal','chain']);
@@ -25,7 +26,8 @@ function initial(profile,id){
       fields(s,['id','level','potential']);
       const c=ch.costumes.find(v=>v.costumeId===s.id);
       const row=c&&B.rowFor(c,s.level,s.potential);
-      check(row&&!choices.has(s.id)&&s.id!=='Diana_3','技能不存在、重複或涉及召喚 '+s.id);
+      check(row&&!choices.has(s.id),'技能不存在或重複 '+s.id);
+      check(!c.summons?.length&&s.id!=='Diana_3','此技能仍有未支援效果，動態召喚 '+s.id);
       check(!row.extra&&!B.convert(c,row).omitted.length,'此技能仍有未支援效果 '+s.id);
       choices.set(s.id,row);
       return c;
@@ -35,6 +37,14 @@ function initial(profile,id){
   });
   check(new Set(actors.map(u=>u.name)).size===actors.length,'隊員不可重複');
   const base=T.create('guild',actors,rounds.length);
+  if(profile.arena){
+    base.arena=T.battle.arena(profile.arena,rounds.length);
+    for(const u of actors)for(const s of u.skills){
+      const id=s.skinId;
+      if(s.hits&& (s.power||!['自己','我方'].includes(T.battle.skins.get(id)?.target)))
+        check(base.arena.moves[id],'未確認技能範圍 '+id);
+    }
+  }else base.neutral=true;
   const {name,...stats}=boss;
   Object.assign(base,stats,{enemy:name,name,allCrit});
   rounds.forEach((r,j)=>{
@@ -70,16 +80,35 @@ function adapter(m){
   const T=require('../../src/planner.js');
   const base=m.event.template;
   const units=base.units.map(u=>[u.name]);
+  // Keep old names-only rows byte-identical. Changed actors carry their
+  // serialized stats/skills/loadout, independent of the grade allocation.
+  function actor(u){
+    const {equipment,ref,...body}=u;
+    return {...body,equipment:equipment.map(({ref,override,...item})=>item)};
+  }
+  const original=base.units.map(u=>json(actor(u)));
   function encode(p){
-    return {units,allCrit:p.allCrit,turns:p.rounds.map(r=>[0,r.pos,r.order,r.actions.map(a=>a.id*4+a.b)])};
+    const roster=p.units.map((u,i)=>{
+      const current=actor(u);
+      return json(current)===original[i]?units[i]:[u.name,current];
+    });
+    return {units:roster,allCrit:p.allCrit,turns:p.rounds.map(r=>[0,r.pos,r.order,r.actions.map(a=>a.id*4+a.b)])};
   }
   function restore(turns){
     return {...base,rounds:turns.map(([,pos,order,a],i)=>({...base.rounds[i],pos,order,
       actions:a.map(n=>T.action(n>>2,n&3))}))};
   }
   function decode(data){
-    check(data.allCrit===base.allCrit&&json(data.units)===json(units)&&data.turns.length===base.rounds.length,'劇本或陣容不一致');
-    return restore(data.turns);
+    check(data.allCrit===base.allCrit&&data.units.length===units.length&&data.turns.length===base.rounds.length,'劇本或陣容不一致');
+    const p=restore(data.turns);
+    if(json(data.units)===json(units))return p;
+    p.units=data.units.map(([name,body],i)=>{
+      if(!body){check(units[i][0]===name,'隊員資料不足');return base.units[i]}
+      check(body.name===name&&T.battle.characters.has(name)&&!body.autoET,'隊員不符');
+      return {...body,ref:23};
+    });
+    check(new Set(p.units.map(u=>u.name)).size===units.length,'隊員不可重複');
+    return T.clean(p);
   }
   function validateNew(p){
     const q=T.clean(p);

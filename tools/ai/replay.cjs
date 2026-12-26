@@ -12,7 +12,7 @@ function replay(e,p,v){
   const saved=e.T.recorded(p);
   const q=e.T.clean(JSON.parse(json(saved)));
   const again=simulate(e,q).v;
-  const ledger=x=>x.turns.map(t=>[t.start,t.spent,t.end,t.total,t.roundDamage,t.secondTick,t.rows.map(r=>[r.hp,r.shield,r.links,r.purged])]);
+  const ledger=x=>x.turns.map(t=>[t.start,t.spent,t.end,t.total,t.roundDamage,t.secondTick,t.phase,t.element,t.entities,t.rows.map(r=>[r.hp,r.shield,r.links,r.purged,r.parts])]);
   check(again.kill===v.kill&&again.total===v.total&&equal(ledger(again),ledger(v)),'重播結果不符');
   return saved;
 }

@@ -442,7 +442,7 @@
             '%</summary>' +
             (u.equipment.length
               ? table(
-                  ['裝備', '分數', '主屬性一', '主屬性二', '副詞條一', '副詞條二', '副詞條三'],
+                  ['裝備', '分數', '主屬性一', '主屬性二', '副詞條一', '副詞條二', '副詞條三', '固定加成'],
                   u.equipment.map((e) => {
                     const w = T.battle.items.get(e.id);
                     return row([
@@ -450,10 +450,12 @@
                       e.ref,
                       stat(e.main1),
                       stat(e.main2),
-                      ...e.subs.map((s) => {
+                      ...Array.from({length:3},(_,i)=>e.subs[i]).map((s) => {
+                        if(!s)return '—';
                         const x = w.sub.find((v) => v.key === s);
                         return T.battle.labels[s] + ' +' + x.value + x.unit;
                       }),
+                      w.extra.map(x=>(T.battle.labels[x.key]||x.key)+' +'+x.value+x.unit).join('、')||'—',
                     ]);
                   })
                 )

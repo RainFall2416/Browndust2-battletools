@@ -105,4 +105,13 @@ Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/solve
 
 要比較版本才跑 `node tools/benchmark.cjs --brief`，預設單執行緒、T13 與 T15 各四批，每批 12,000 提案。僅適用 water-001 啟用期間。詳細口徑見 [搜尋基準](docs/search-benchmark.md)。勿將抽樣改善當成破紀錄。
 
-固定單體無弱點、無屬性新王可用 `boss-team --id 新ID --file private/boss-script.json --budget 12`，只給本期模型，省略 team、seeds。依 next 加 `--from P號`，核對 comparison、配裝及實測，boss-probe 通過才鎖隊。墨菲亞動態召喚、自毀、五屬輪替與無屬性多部位尚未支援，保留研究資料，不可當單體或沿用202612水會戰王。封存與 HTML 不上傳。
+已確認固定時序的新首領可以用 `fixed-v1`。單體無弱點無屬性選 `single-neutral`，已測得各屬性、命中部位或轉相選 `parts-v1`。先讀[劇本與實測欄位](skills/solver-add-boss/references/first-encounter.md)。未確認屬性、血量觸發轉相、墨菲亞動態召喚或自毀保留在研究庫。封存資料與 HTML 不上傳。
+
+## 從零試隊與低用量搜尋
+
+1. 用 `boss-team --id 新ID --file private/boss-script.json --budget 12`，輸入當期劇本，省略 team 和 seeds。看 top、next、failure，必要時用同一命令加 `--from P號`。P 只是試組。確認角色、服裝與實際可用裝備，取得獨立遊戲實測，按指南做 boss-probe、boss-log、boss-lock。禁止把預測當實測。
+2. 當期已啟用，想同時試裝、試隊和排軸，先用 `hunt --budget 256 --develop 28 --workers 2 --brief`。develop 從總預算中取 28 次，最多 20 次換裝和 8 次試隊，剩餘預算按候選隊均分。可填 2～896，至少留 8 次排軸。看 development.fit.delta、team、gains 及 teams 各隊的 id、budget、computed、verified、best、delta。排軸計數與 development 分列，勿漏算。預演中用 `preview-status --season ID` 確認各組領先者。
+3. 已有目標隊伍就直接 `hunt --seeds F1,F2 --budget 256 --workers 2 --brief`。最多 4 個同級有效起點，不與 develop、groups 混用。自動選隊可加 `--groups 1` 到 `--groups 4`，預算滿 64 預設最多 4 隊。以角色和服裝區別核心。每隊至少 8 次。只在同組比較，失效軸不可當起點或提供片段。
+4. `tune --id F1 --budget 96` 逐件試主詞條一、二及三個副詞條，可加 `--slot 1` 限定隊員或 `--offset 3` 輪換候選。上限 4096。圖鑑主詞條依各自選項，副詞條可重複，順序等價。可試本人同部位專屬裝，extra 隨該裝備固定生效。保留逐件煉製分數與魔獸裝限制，不替空槽補裝，不挪用其他槽的 24。先篩不同面板，再完整試算。changes 只列採用的改善。有限預算不保證全域最優。
+5. `evolve --id F1 --budget 24 --random 7` 換人，或加 `--slot 1 --allow 艾瑞克 --skill Alec_1` 指定角色與服裝。上限 256。`evolve --id F1 --from F2 --budget 16` 從同級 F2 取優勢片段，可加 `--turn 3` 指定 T3。站位與出手順序依槽位，技能按服裝匹配，可帶入同級隊員。從 T1 重算。signals 是來源優勢，top[].gains 是重組後實得優勢，每列依序為指標、優勢最大回合、差額、之後首次不再領先回合。null 表示共同觀察期間未見消失。指標為單輪傷害、結餘 SP、最低生命、弱點命中部位數、連鎖。failures 提供未通過的原因。
+6. `loop` 在固定劇本連續停滯達介入間隔時，本機另試最多 44 次配裝與換隊，下一批從同級有效候選續搜。預設每 6 批，`--intervene 0` 關閉。先看 `loop-status --brief` 的 tactic.fit、team、valid，長期無改善才人工指定另一組假設。202612 水會戰王保留原有專項流程。以上 F、回合與角色均為語法示例，須替換成當期可用資料。
