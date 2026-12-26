@@ -3,13 +3,13 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const rules=require('../src/raid-rules');
-const water=require('../src/raid-202612-water');
+const water=require('../src/archive/water-001/rules');
 const example=require('../src/example');
 const {lock,matchesLock}=require('../tools/ai/store.cjs');
 
 test('both 202612 models share geometry and water rules but keep separate mutable boards',()=>{
-  const a=require('../src/raid13')(example().skills,0,false);
-  const b=require('../src/raid15')(example().skills,3,false);
+  const a=require('../src/archive/water-001/short-replay')(example().skills,0,false);
+  const b=require('../src/archive/water-001/search')(example().skills,3,false);
   for(const m of [a,b]){
     assert.equal(m.loc,rules.loc);
     assert.equal(m.hazard,water.hazard);
@@ -27,7 +27,7 @@ test('standalone browser entry points load the shared sources before their calle
   for(const file of ['index.html','replay.html']){
     const context=vm.createContext({skills:example().skills});
     const html=fs.readFileSync(path.join(root,file),'utf8');
-    for(const [,name] of html.matchAll(/src="(src\/raid[^"]+\.js)"/g)){
+    for(const [,name] of html.matchAll(/src="(src\/(?:raid|archive\/water-001\/)[^"]+\.js)"/g)){
       vm.runInContext(fs.readFileSync(path.join(root,name),'utf8'),context);
     }
     for(const id of file==='index.html'?[15]:[13,15])

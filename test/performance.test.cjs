@@ -120,3 +120,41 @@ test('exclusive equipment rolls use both item menus and unordered triples withou
   }
   assert(count>0);
 });
+
+test('scripted effects count hit cells once, respect opening SP and preserve old conversions',()=>{
+  const T=require('../src/planner.js'),B=require('../src/book.js');
+  const c=T.battle.skins.get('Olivier_2'),row=B.rowFor(c,5,true);
+  assert(B.convert(c,row).omitted.includes('applyActionSp_increase'));
+  const [p]=initial({id:'refund',engine:'fixed-v1',catalog:'test',scope:'parts-v1',allCrit:true,
+    arena:{phases:[{turn:1,element:'無',parts:[{cell:0},{cell:1},{cell:3}]}],
+      moves:{Olivier_2:{target:'all'}}},
+    boss:{name:'測試',hp:999999999,def:0,initial:2,regen:0,normal:1,chain:10},
+    rounds:[1,3].map(()=>({boss:'測試',area:[],incoming:0,incomingType:'物',clear:0,delta:0,scale:100})),
+    team:[{name:'奧利維爾',skills:[{id:c.costumeId,level:5,potential:true}]}],
+    seeds:[{actions:[[4],[0]]}]},'refund');
+  const v=T.simulate(p);
+  assert.equal(v.turns[0].spent,2);
+  assert.equal(v.turns[0].gain,3);
+  assert.equal(v.turns[1].start,3);
+  assert.equal(T.simulate(T.clean(JSON.parse(JSON.stringify(T.recorded(p))))).turns[1].start,3);
+  assert.equal(T.prepareScreen(p)(p).total,v.total);
+  p.initial=1;
+  assert(T.simulate(p).errors>0);
+  const focus=T.battle.skins.get('Zenith_1');
+  assert(B.convert(focus,B.rowFor(focus,5,true),'parts-v1').omitted.includes('applyConcentratedFire'));
+  assert.deepEqual(B.convert(focus,B.rowFor(focus,5,true),'single-neutral').omitted,[]);
+});
+test('factorial effects require every control at the same horizon, niches survive a total-only cutoff',()=>{
+  const d=require('../tools/ai/discovery.cjs');
+  const x=d.factorial(['A','B'],i=>({valid:true,total:[500,480,490,620][i],kill:0}));
+  assert.equal(x.interaction,150);
+  assert.equal(d.factorial(['A','B','C'],i=>({valid:true,total:100+i+(i===7?24:0),kill:0})).interaction,24);
+  assert.equal(d.factorial(['A','B'],i=>({valid:i!==1,total:i,kill:0})).interaction,null);
+  assert.equal(d.factorial(['A','B'],i=>({valid:true,total:i,kill:i===3?7:0})).interaction,null);
+  const rows=Array.from({length:32},(_,i)=>({core:i,total:500-i,kill:0,metrics:[0,500-i,i===31?300:100,0,0,i===28?30:0,0,0]}));
+  assert.deepEqual(d.select(rows,3).map(x=>x.core),[0,31,28]);
+  const front=d.pareto(rows);
+  assert.deepEqual(front.map(x=>x.core),[0,28,31]);
+  assert.equal(d.admit(front,rows[31]),false);
+  assert.deepEqual(d.advantages(rows[31].metrics,rows[0].metrics),['peak']);
+});

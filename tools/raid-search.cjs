@@ -129,7 +129,7 @@ function start(n, ref = 23) {
 }
 
 const axis = require('../src/axis');
-const createRaid = require('../src/raid15');
+const createRaid = require('../src/archive/water-001/search');
 const fs = require('node:fs');
 function mage(p, n = 2, f = 1) {
   if (n) p.units[6].equipment[1] = piece('業火長袍', 'MATK%');

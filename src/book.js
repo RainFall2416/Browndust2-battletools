@@ -25,7 +25,27 @@ const SolverBook = ((T, data, localName) => {
         e.meta.plusSource !== 'burst' &&
         (row.potential || (e.meta.plusSource !== 'skillPotential' && e.meta.conditionType !== 'plusIsOpend'))
     );
-  function convert(c, row) {
+  // Only newly compiled, deterministic enemy scripts opt in. Keep legacy
+  // presets unchanged. No enemy SP pool exists in these scripts.
+  function scripted(e,scope) {
+    const {fnName:f,params:p,meta:m,applyTarget:side}=e;
+    if (!scope || m.hasCondition || m.isDomain) return false;
+    if (f==='applyActionSp_increase' && m.triggerTiming==='afterAction' && p.name==='targetAmount')
+      return side==='ally' && p.type==='plus' || side==='enemy' && p.type==='minus';
+    if (side==='ally') return f==='applyBuffDurationExtend' && e.target==='self' &&
+      m.triggerTiming==='beforeHit' && p.scope==='currentBuffsOnly';
+    if (side!=='enemy')return false;
+    if (f==='applyDmg_boolean' && m.triggerTiming==='onHit')
+      return ['isUnderTarget','isVulnerability'].includes(p.name);
+    if (!['beforeHit','afterFirstHit','afterAction'].includes(m.triggerTiming))return false;
+    if (f==='applyBuff' && (p.buffKey==='ChainDMG'||p.buffKey==='DMG'&&
+        ['physical','magic','wind','light','dark','fire','water','all','dot'].includes(p.vulnerabilityType)))return true;
+    if (f==='applyBuff_boolean' && p.name==='isMainTarget' && p.vulnerabilityType==='magic')return true;
+    if (f==='applyDebuffDurationExtend' && p.scope==='currentDebuffsOnly')return true;
+    // Lock-on can change the target on a multi-part board.
+    return scope==='single-neutral'&&f==='applyConcentratedFire';
+  }
+  function convert(c, row, scope) {
     const fx = [],
       effects = active(c, row);
     const dmg = effects.filter(
@@ -40,6 +60,7 @@ const SolverBook = ((T, data, localName) => {
     let gain = 0;
     const hit = dmg.length === 1 ? dmg[0] : null;
     const omitted = [];
+    let fieldFx=false;
     const rule =
       {
         Helena_3: 'inn',
@@ -145,6 +166,7 @@ const SolverBook = ((T, data, localName) => {
           continue;
         }
       }
+      if(scripted(e,scope)){fieldFx=true;continue}
       omitted.push(f);
     }
     const name = c.costumeName + ' +' + row.level + (row.potential ? ' 潛能' : '');
@@ -166,17 +188,17 @@ const SolverBook = ((T, data, localName) => {
       hit ? value(row, hit.params.hitCount) : row.chain,
       hit ? value(row, hit.params.value) : (value(row, fallback) ?? 0),
       fx,
-      { gain, rule, max, skinId:c.costumeId,level:row.level,potential:row.potential }
+      { gain, rule, max, ...(fieldFx?{fieldFx:true}:{}), skinId:c.costumeId,level:row.level,potential:row.potential }
     );
     return { skill, omitted };
   }
-  function makeUnit(ch, choices) {
+  function makeUnit(ch, choices, scope) {
     const b = ch.maxlevel;
     return T.unit(
       ch.character,
       ch.costumes
         .filter((c) => choices.has(c.costumeId))
-        .map((c) => convert(c, choices.get(c.costumeId)).skill),
+        .map((c) => convert(c, choices.get(c.costumeId),scope).skill),
       b.atk,
       { rate: b.cr, crit: b.cdmg, prop: 0, hp:b.hp,def:b.def,mr:b.mr,atkType: ch.atkType, attribute: ch.attribute }
     );

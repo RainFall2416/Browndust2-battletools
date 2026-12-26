@@ -6,10 +6,11 @@ const {catalog,publish,check,hash}=require('./ai/catalog.cjs');
 const inventory=require('./ai/inventory.cjs');
 const commands={
   'preview-status':'brief','preview-prepare':'group','preview-confirm':'id revision','preview-resume':'',
-  tune:'id slot budget offset',evolve:'id from slot allow skill turn budget random',
+  tune:'id slot budget offset',evolve:'id from slot slots allow skill turn budget random',
   theory:'id mask limit','theory-run':'limit',
   'boss-init':'id','boss-log':'id file','boss-gaps':'id topic','boss-probe':'id file','boss-lock':'id file',
-  'boss-team':'id file size budget random allow from',
+  'boss-team':'id file size budget random allow from slots swap',
+  'coverage':'version file',
   loop:'cpu target budget workers batches intervene gear', 'loop-status':'since brief target', 'loop-stop':'target',
   hunt:'target aim develop budget workers seeds turn et random groups offset phase brief gear',compare:'seeds',mix:'seeds take budget workers random',
   cause:'id target et turn slot kind limit since brief',
@@ -75,6 +76,18 @@ async function main(argv){
     rebuild('build');
     rebuild('history');
     return {active:changed.active,archived:changed.archived};
+  }
+  if(cmd==='coverage'){
+    const spec=o.file&&require('./ai/catalog.cjs').parse(o.file);
+    if(o.file)check(spec?.engine==='fixed-v1'&&['parts-v1','single-neutral'].includes(spec.scope)&&
+      (spec.scope==='parts-v1')===!!spec.arena&&Array.isArray(spec.rounds)&&spec.catalog,'請使用含正確 scope 和 arena 的固定劇本');
+    const source=spec?.catalog??o.version??require('./ai/catalog.cjs').pending()?.catalog;
+    check(source,'請提供 --version 圖鑑版本 或 --file 當期劇本');
+    const cat=catalog(source);
+    try{require('../src/runtime.cjs').use(cat.load({boss:{},skillIds:[]}))}finally{cat.db.close()}
+    const T=require('../src/planner.js');
+    const field=spec?.arena&&T.battle.arena(spec.arena,spec.rounds.length);
+    return {catalog:source,scope:field?'parts-v1':'single-neutral',...require('./ai/team.cjs').coverage(T,require('../src/book.js'),field)};
   }
   const pending=require('./ai/catalog.cjs').pendingStatus();
   if(pending&&(!o.season||o.season===pending.season)){

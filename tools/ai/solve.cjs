@@ -132,6 +132,8 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
       return {k,base,cache};
     });
     check(exact(configs[0].base,seed.data.turns)===seed.exact,'種子輸入不符');
+    const discovery=e.fixed&&require('./discovery.cjs');
+    const front=e.fixed&&!preview?[{metrics:discovery.metrics(e.T.simulate(p))}]:[];
     let anchor=initial;
     const adaptive=policy&&require('./adaptive.cjs');
     const pieces=policy?.pieces||[];
@@ -208,7 +210,7 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
       const todo=entries.filter((_,i)=>mask[i]);
       s.attempted+=count;
       s.evaluated+=todo.length;
-      const improvements=[];
+      const improvements=[],previousBest=s.bestId;
       const skipped=s.hits+s.blocked;
       for(const {config:{k,cache},turns,arm,key,source,donor} of todo){
         const hits=cache?.stats.hits;
@@ -223,10 +225,10 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
         // on a state-cache hit. Logging the entire search would be expensive.
         const bound=screenScore(z,seed.target);
         if(bound>=s.best*0.98)s.arms[arm][1]++;
-        if(!preview&&!better(z.kill,bound,s.bestKill,s.best))continue;
+        if(!e.fixed&&!preview&&!better(z.kill,bound,s.bestKill,s.best))continue;
         const score=!e.fixed&&seed.target===water.long&&!z.kill
           ?screenScore(k.evaluate(x,true),seed.target):bound;
-        if(!preview&&!better(z.kill,score,s.bestKill,s.best))continue;
+        if(!e.fixed&&!preview&&!better(z.kill,score,s.bestKill,s.best))continue;
         times.screen+=performance.now()-tick;
         tick=performance.now();
         try{
@@ -234,7 +236,16 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
           const v=e.T.simulate(q);
           if((!e.fixed&&!v.native16)||!complete(v,turns.length))continue;
           const total=v.total-v.turns.at(-1).secondTick;
-          if(total!==score||v.kill!==z.kill||!preview&&!better(v.kill,total,s.bestKill,s.best))continue;
+          if(total!==score||v.kill!==z.kill)continue;
+          const improves=better(v.kill,total,s.bestKill,s.best);
+          const discoveryV1=e.fixed?discovery.metrics(v):undefined;
+          if(!preview){
+            if(!e.fixed&&!improves)continue;
+            if(e.fixed){
+              const entry={metrics:discoveryV1};
+              if(!discovery.admit(front,entry)&&!improves)continue;
+            }
+          }
           const data=e.encode(q);
           check(exact(inputKey(data),data.turns)===key,'重建動作不符');
           const decoded=e.decode(data), checked=simulate(e,decoded);
@@ -250,7 +261,7 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
             anchor=turns;
           }
           improvements.push({id:uid,rule:m.rule,tier:seed.tier,target:seed.target,total,needed:seed.needed,kill:v.kill,
-            data,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id});
+            data,discoveryV1,damage:v.turns.map(t=>t.roundDamage),parent:ref,...(source?{parents:[ref,source]}:{}),job:id});
         }finally{times.replay+=performance.now()-tick;tick=performance.now()}
       }
       times.screen+=performance.now()-tick;
@@ -262,7 +273,7 @@ async function run({preview,aim,m,pinned,ref,budget,mode,policy,id,seed,owner,s,
         metrics.verified+=improvements.length;
         if(improvements.length&&better(s.bestKill,s.best,policy.high.kill,policy.high.total))metrics.wins++;
       }
-      s.stale=improvements.length?0:s.stale+1;
+      s.stale=(e.fixed?s.bestId!==previousBest:improvements.length)?0:s.stale+1;
       if(!improvements.length && s.attempted<budget){
         previous=json(s);
         continue;

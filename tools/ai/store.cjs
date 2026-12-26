@@ -4,7 +4,7 @@ const path=require('node:path');
 const {root,active,home,archived,seasonDir,read,parse,hash,json,check,safe,catalog,database,transaction}=require('./catalog.cjs');
 const water=require('./water-season.cjs');
 const files=['season.json','representatives.json','loadouts.json','plans.jsonl'];
-const engineFiles=['battle','book','names','planner','squad','sixteen','teams','axis','raid15','raid13','raid-rules','raid-202612-water'].map(n=>'src/'+n+'.js')
+const engineFiles=['battle','book','names','planner','squad','sixteen','teams','axis','archive/water-001/search','archive/water-001/short-replay','raid-rules','archive/water-001/rules'].map(n=>'src/'+n+'.js')
   .concat('src/runtime.cjs','tools/raid-search.cjs','tools/raid-review.cjs','history/data.js','history/core.js',
     ...fs.readdirSync(path.join(root,'history/models')).sort().map(n=>'history/models/'+n));
 // 7179873 -> extracted 202612 rules. Accept only the exact reviewed engine
@@ -64,6 +64,23 @@ const extractedRules=new Map([
    '8dfea02404f4dfc9a9fea63d9278fa7ab62fb6c22478a41f772fd3792d97efce'],
   ['edbff8a679fc21941f10fba08d0d4fad1ef65f61bf2fc9d4594256d883ab1fdd',
    'ed9d88d79b3fd6b8d997f04f0f759652c4c05fa8027501902305a4c091e5b942'],
+  // New fixed-script skill metadata is opt-in. Retain prior replay inputs.
+  ['1329dd497a8f80105c68e4427eeabe4bd7512fb3a2d0b61d7467e6ea9e94b32e',
+   '89ce1ad134eca261cec6b5fab637cce984a71e4d17996b2fd73253af31d4afea'],
+  ['ac77358da5c75aee1a2e3e1494c4bb268245e0df14ab43af662419746ec1255d',
+   'f3baa0d445f18aa24332353864818cdabab235130be4d95cea25da7dcc7e9afe'],
+  ['8e88ee8012531cd077c5b8939a71b6f5abeab9a05b22a3627e3e70a304469983',
+   'a2990acccff5dd1c80fb0c06221d417e1889a52419cc0673f9f46d0dcc9d97d9'],
+  ['5767e3ec492bcad204f8cc67487eeb947bcb5c66f1ca0722ab60a7cc5e4de777',
+   'c391b131ef68030ae944af5f769b854e40c6e7289d3880f7f1aed1eaeb24f0cd'],
+  ['e1727268bb428a1c81181824e5256789790a3586e2009f822c5b8f83370c515f',
+   'ebdbea271ffdb8b44a30c379d1f6345b320a075f94684b05078f01cb84ac1019'],
+  ['59e458c1bc5873dd0b350f4629467596cff1154d01b2de7a82da43402fc199b5',
+   'b13f9c17e8f61916cbb7f75703790c4a4c8e6f3f9fbb067a501e8c2b99d56b5c'],
+  ['8dfea02404f4dfc9a9fea63d9278fa7ab62fb6c22478a41f772fd3792d97efce',
+   '0d402aa0a98f081682ceafa71b52964d8336e35e62eb3f9656589f1196462f07'],
+  ['ed9d88d79b3fd6b8d997f04f0f759652c4c05fa8027501902305a4c091e5b942',
+   '706faef727c9014c91c522c166332dea22bf9f93e297c336de0c2660f1b63fb4'],
 ]);
 function matchesLock(actual,pinned){
   // Walk only explicitly reviewed forward transitions. All data hashes must still match.

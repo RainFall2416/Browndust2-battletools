@@ -301,6 +301,7 @@ const Solver = (() => {
           ),
           {
             gain: int(s.gain),
+            ...(s.fieldFx?{fieldFx:bool(s.fieldFx)}:{}),
             max: int(s.max, 0, 3),
             boost: number(s.boost, 10000),
             rule: one(s.rule, special),
@@ -638,6 +639,10 @@ const Solver = (() => {
         }
         for(const e of meta.effects){
           const v=B.read(meta,e.params.value);
+          if(s.fieldFx&&e.fnName==='applyBuffDurationExtend'&&e.target==='self'){
+            // A field aura belongs to its caster, not to its recipients.
+            for(const f of on(i))if(!f.aura&&f.target===i)f.end+=v;
+          }
           if(e.fnName==='applySelfCostHp' && e.params.scaleFrom==='CURRENT_HP')health[i]-=B.floor(health[i]*v/100);
           if(e.fnName==='applyHeal' && e.target==='self' && e.meta.triggerTiming==='beforeHit'){
             row.healed=Math.min(u.hp-health[i],B.floor(u.hp*v/100));health[i]+=row.healed;
@@ -691,6 +696,11 @@ const Solver = (() => {
         row.links=0;
         const targets=phase?B.targets(p.arena,phase,r.pos[i],u,s,a).map(part=>({z:part.cell,weak:part.weak>1,part})):
           (p.waterRaid&&B.waterTargets(u,r.pos[i],s,a))||range(a.parts).map(z=>({z,weak:z<a.weak}));
+        if(s.fieldFx&&targets.length)for(const e of meta.effects){
+          if(e.fnName!=='applyActionSp_increase'||e.applyTarget!=='ally'||e.params.type!=='plus')continue;
+          const n=B.read(meta,e.params.base_value)+targets.length*B.read(meta,e.params.per_value);
+          gain+=n;row.gain+=n;
+        }
         // All tiles of a multi-target hit resolve together. Only subsequent hits get the guarantee.
         const forcedAt = p.waterRaid && !guaranteed ? B.critFrom(targets, z=>cells[z].chain, added) : Infinity;
         row.fromChain=cells[targets[0]?.z??0].chain;

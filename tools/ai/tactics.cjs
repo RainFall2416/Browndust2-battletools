@@ -86,7 +86,7 @@ function save({db,m,c,e,gear},r,parents){
     const id='M'+key.slice(0,20),{target,rule}=c;
     const tier=inv.automatic(gear)?inv.tier(e,r):c.tier;
     insert(db,{id,rule,tier,target,needed:goal(m,target),total:r.total,kill:r.kill,data:r.data,
-      parents,damage:r.v.turns.map(t=>t.roundDamage)});
+      parents,discoveryV1:e.fixed?require('./discovery.cjs').metrics(r.v):undefined,damage:r.v.turns.map(t=>t.roundDamage)});
     verifyPlan(e,seed(db,id),m);
     inv.remember(db,gear,id);
     return {id:number(db,{id,exact:key}),added:true,record:award(db,id)};

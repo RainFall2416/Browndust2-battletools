@@ -12,8 +12,8 @@ const sources = {
   38: 'history/models/v38.js',
   39: 'history/models/v39.js',
   41: 'history/models/v41.js',
-  T13: 'src/raid13.js',
-  T15: 'src/raid15.js',
+  T13: 'src/archive/water-001/short-replay.js',
+  T15: 'src/archive/water-001/search.js',
 };
 function enginesForNode() {
   const engines = Object.fromEntries(Object.entries(sources).map(([k, p]) => [k, require('../' + p)]));

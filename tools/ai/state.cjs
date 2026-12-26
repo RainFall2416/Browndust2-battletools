@@ -1,7 +1,7 @@
 'use strict';
 // One cache per prepared water-v1 evaluator. Equipment, summon timing, enemy,
 // crit policy and starting resources are constant for the lifetime of this map.
-// Preserve every position-dependent input to raid15 and raid-search's bait
+// Preserve every position-dependent input to the archived water model and raid-search's bait
 // filter. Damage targeting depends on row, ally effects on these exact masks.
 // Never use this key to substitute one full replay for another.
 function transition(m,round,{p,a,o,g},j){

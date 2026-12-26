@@ -158,4 +158,4 @@ function makeReplay(raid13, raid15) {
   return { session, explore };
 }
 if (typeof module !== 'undefined')
-  module.exports = makeReplay(require('./raid13.js'), require('./raid15.js'));
+  module.exports = makeReplay(require('./archive/water-001/short-replay.js'), require('./archive/water-001/search.js'));

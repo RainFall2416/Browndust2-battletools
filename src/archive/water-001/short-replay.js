@@ -1,20 +1,10 @@
 'use strict';
-// 202612水會戰王（water-001 / water-v1）專屬腳本。當季繼續用於現行 T13、T15 搜尋與重播。
-// 換季後歸檔保留重播。新首領先核對通用模型適用性，否則另建當季專屬腳本。
-// The archive includes one single-ET route. Existing replay callers require two ETs.
-function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = false, { catalog = null, support = '', celia = false, levia = 0, olivier = 0, olstein = 0, wind4 = false, tyr = 0, yozakura = 0, yomi = 0, hikage = 0 } = {}) {
+// 202612水會戰王（water-001 / water-v1）已封存。僅用於該期重播與復核。
+function createRaid13(data, slot = 0, expanded = true) {
   const { code, kind, stage, loc, parse, x, y, near, cross, diamond, diagonal, relocate, nextPlayerRound, down, baseHit } =
-    typeof SolverRaidRules !== 'undefined' ? SolverRaidRules : require('./raid-rules');
+    typeof SolverRaidRules !== 'undefined' ? SolverRaidRules : require('../../raid-rules');
   const { nextActor, clearOld, hazard, pose, mountainMask, partGuard, gauge, supportRange, createBoards } =
-    typeof SolverWater202612 !== 'undefined' ? SolverWater202612 : require('./raid-202612-water');
-  const skills = catalog?.skills;
-  const pressurePercent = 100 - (catalog?.boss.pressureHP ?? 50);
-  const breakPercent = 100 - (catalog?.boss.breakHP ?? 30);
-  const mineDuration = catalog?.boss.mineDuration ?? 10;
-  const mineFactor = (100 - (catalog?.boss.mineGuard ?? 90)) / 100;
-  const critLimit = catalog?.boss.guaranteedCritChain;
-  const pressureHit = catalog?.calibration.pressure ?? 79400;
-  const elpis = support === '厄爾比斯', venaka = support === '貝那卡';
+    typeof SolverWater202612 !== 'undefined' ? SolverWater202612 : require('./rules');
   if (![0, 1, 3, 4].includes(slot)) throw Error('unsupported team');
   const lookup = Object.fromEntries(data.map(([n, s, x]) => [n, x])),
     boss = data[0][2],
@@ -87,110 +77,16 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
     [0, 15, 16],
     [0, 17, 18, 19],
   ];
-  if (rou) {
-    if (slot) throw Error('Rou occupies slot three');
-    roles[3] = short[3] = '魯';
-    name.push('小紅帽');
-    types[3] = [0, 23];
-    sp.push(2);
-    cd.push(5);
-    refund.push(0);
-  }
-  if (support) {
-    if (slot || rou) throw Error('Support slot already occupied');
-    if (support === '女神官' && (!skills?.[43] || !catalog.targets?.[43]))
-      throw Error('缺少女神官的技能或範圍資料');
-    const choices = {
-      女神官: [[43, '地母神的祭司', 3, 1]],
-      厄爾比斯: [[24, '救贖之手', 2, 5]],
-      貝那卡: [[25, 'DJ', 3, 3], [26, '風之舞姬', 3, 3], [27, '勝利應援', 3, 7]],
-      泰瑞絲: [[31, '保健社', 3, 5]],
-      莎美: [[32, '和藹的學生', 0, 1]],
-      艾尼爾: [[33, '酷魅兔女郎', 4, 13]],
-    }[support];
-    roles[3] = short[3] = support;
-    types[3] = [0];
-    for (const [k,label,cost,delay] of choices) {
-      types[3].push(k);
-      name[k] = label;
-      sp[k] = cost;
-      cd[k] = delay;
-      refund[k] = 0;
-    }
-  }
-  const physical = tyr || yomi || hikage;
-  const carry = physical || yozakura;
-  if (carry) {
-    if (!(tyr ? [6,7] : [3,4,6,7]).includes(carry) || [tyr,yozakura,yomi,hikage].filter(Boolean).length !== 1 || (slot && slot === carry)) throw Error('Invalid wind attacker');
-    const id = tyr ? 39 : yozakura ? 40 : yomi ? 41 : 42;
-    if (id >= 41 && (!skills?.[id] || !catalog.targets?.[id])) throw Error('Missing wind skill data');
-    roles[carry] = tyr ? '提爾' : yozakura ? '夜櫻' : yomi ? '詠' : '日影';
-    short[carry] = roles[carry][0];
-    types[carry] = [0,id];
-    name[id] = tyr ? '星光守護者' : yozakura ? '信念之拳' : yomi ? '溫和的破壞者' : '和藹的無情';
-    sp[id] = 4; cd[id] = 3; refund[id] = 0;
-  }
-  if (wind4) {
-    if (slot === 4 || rou || support || celia || levia || olivier || olstein) throw Error('Venaka slot collision');
-    roles[4] = short[4] = '貝那卡';
-    types[4] = [0,25,26];
-    for (const [id,label] of [[25,'DJ'],[26,'風之舞姬']]) {
-      name[id] = label; sp[id]=3; cd[id]=3; refund[id]=0;
-    }
-  }
-  const alt = olivier || olstein || levia;
-  if (olivier || olstein) {
-    if (![3,4].includes(alt) || slot === alt || rou || support || celia || levia || (olivier && olstein))
-      throw Error('Multiple characters occupy one slot');
-    roles[alt] = olivier ? '奧利維爾' : '奧爾施塔因';
-    short[alt] = '奧';
-    types[alt] = [0];
-    const abilities = olivier ? [[35,'引退的傳奇',4,13],[36,'忠實之翼',2,3]] : [[38,'青雲道士',1,3]];
-    for (const [id,label,cost,delay] of abilities) {
-      types[alt].push(id);
-      name[id] = label;
-      sp[id] = cost;
-      cd[id] = delay;
-      refund[id] = 0;
-    }
-  }
-  if (levia) {
-    if (![3,4].includes(levia) || slot === levia || rou || support || celia) throw Error('Levia slot collision');
-    roles[levia] = '萊維亞';
-    short[levia] = '萊';
-    types[levia] = [0, 34];
-    name[34] = '田徑社社長';
-    sp[34] = 4; cd[34] = 5; refund[34] = 0;
-  }
-  if (celia) {
-    if (slot === 4) throw Error('Celia and Granadair cannot share slot four');
-    roles[4] = '西利亞';
-    short[4] = '西';
-    types[4] = [0,28,29,30];
-    for (const [k, label, cost, delay] of [[28,'詛咒之星',4,3],[29,'大魔女的後裔',4,3],[30,'化裝舞會兔女郎',3,5]]) {
-      name[k] = label; sp[k] = cost; cd[k] = delay; refund[k] = 0;
-    }
-  }
   const replace = slot ? roles[slot] : '';
   if (slot) {
     roles[slot] = '葛拉纳德';
     short[slot] = '葛';
     types[slot] = [0, 20, 21];
   }
-  // The bundled historical simulator keeps its original parameter table.
-  // Live runs and search receive the same precomputed full-potential rows.
-  if (skills) for (const list of types) for (const k of list) {
-    if (!k) continue;
-    sp[k] = skills[k][0].SP;
-    cd[k] = skills[k][0].CD;
-  }
-  const innBonus = (b) => skills ? skills[6][b].VALUE2 / 100 : 2 + 0.4 * Math.min(2, b);
+  const innBonus = (b) => 2 + 0.4 * Math.min(2, b);
   const recoverAt = (t, k, b, full) =>
-    skills?.[k]?.[b] ? t + skills[k][b].CD + 1 :
-    t + cd[k] + 1 - (k === 19 && b === 3 ? 4 : (k === 16 && b === 3) || (k === 13 && full) || (k === 25 && b) ? 2 : 0);
+    t + cd[k] + 1 - (k === 19 && b === 3 ? 4 : (k === 16 && b === 3) || (k === 13 && full) ? 2 : 0);
   function cap(k, o) {
-    if (k === 27 || k === 39 || k === 36 || k === 25 || k === 31) return 3;
-    if (k === 29) return 1; // Burst 2+ requires dark vulnerability checks.
     return k === 15
       ? o.ng
       : k === 16
@@ -205,11 +101,11 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
   function booking(t, half, pressure, closed, sum, hp) {
     if (!half || closed || t < nextPlayerRound(half)) return '';
     if (!pressure) return 'C1';
-    if (t > pressure) return sum * 100 >= breakPercent * hp ? 'C4' : 'C2';
+    if (t > pressure) return sum * 10 >= 7 * hp ? 'C4' : 'C2';
     return '';
   }
-  const cells = catalog?.boss.body ?? boss.部位.split(' ').map(parse),
-    weak = cells.map((i) => catalog ? catalog.boss.weak.includes(i) : boss.弱点.split(' ').includes(loc(i)));
+  const cells = boss.部位.split(' ').map(parse),
+    weak = cells.map((i) => boss.弱点.split(' ').includes(loc(i)));
   const rows = [0, 1, 2, 3, 4].map((j) => cells.map((p, i) => i).filter((i) => y(cells[i]) === j));
   const patterns = Array.from({ length: 20 }, (_, k) =>
     rows.map((row, h) => {
@@ -246,27 +142,16 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         });
     })
   );
-  const djCells = rows.map(([first]) => cells.map((_,i)=>i).filter(i => {
-    const dx = Math.abs(x(cells[i])-x(cells[first])), dy = Math.abs(y(cells[i])-y(cells[first]));
-    return (!dx || !dy) && dx+dy <= 2;
-  }));
-  const fist = rows.map(([first]) => cells.map((_,i)=>i).filter(i =>
-    x(cells[i]) >= x(cells[first]) && Math.abs(x(cells[i])-x(cells[first])) + Math.abs(y(cells[i])-y(cells[first])) <= 1));
   const range = (k, p, o, a = -1) =>
-    catalog?.targets?.[k] && !(k === 13 && o?.mirror) ? catalog.targets[k][y(p)] :
-    k === 40 ? fist[y(p)] : k === 39 ? patterns[12][y(p)] :
-    k === 35 ? patterns[13][y(p)] : k === 36 ? patterns[12][y(p)] :
-    k === 26 ? patterns[16][y(p)] : k === 25 ? djCells[y(p)] :
-    k === 38 || k === 34 || (k >= 28 && k <= 30) ? patterns[17][y(p)] :
     k === 13 && o?.corner
       ? elbow[o.mirror ? 1 : 0][y(p)]
-      : k === 0 && (a === 2 || (a === 7 && carry !== 7) || (celia && a === 4) || (olstein && a === olstein) || (levia && a === levia) || ((elpis || support === '女神官') && a === 3) || (a === slot && slot !== 0))
+      : k === 0 && (a === 2 || a === 7 || (a === slot && slot !== 0))
         ? skip[y(p)]
         : patterns[k][y(p)];
   // A placement is produced by geometric constraints. No input formation is used.
   const { boards, layout } = createBoards();
   function addET(stacks, expires, t, mask, limit) {
-    for (let a = 0; a < stacks.length; a++) {
+    for (let a = 0; a < 8; a++) {
       if (expires[a] <= t) {
         stacks[a] = 0;
         expires[a] = 0;
@@ -446,7 +331,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
   const compare = (a, b) => (a.kill || 100) - (b.kill || 100) || b.total - a.total;
   function createEvaluator(opts) {
     if ((opts?.slot || 0) !== slot) throw Error('team mismatch');
-    const secondJoin = singleET ? Infinity : (opts?.secondJoin ?? 13);
     const o = { ...defaults, ...opts },
       fmax = o.fh,
       nmax = o.nh,
@@ -454,11 +338,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
       rate = [o.nc * 0.01, o.fc * 0.01],
       crit = [o.nd * 0.01, o.fd * 0.01],
       attr = [(o.nwind ?? N['风伤%']) * 0.01, (o.fwind ?? F['风伤%']) * 0.01];
-    // Original archives store only a wind flag for basic attackers.
-    if (o.aux && !o.loadouts) {
-      o.aux = Object.fromEntries(Object.entries(o.aux).map(([i,u]) =>
-        [i, { ...u, element: u.element ?? { wind: u.wind, prop: 0 } }]));
-    }
     const count = cells.length,
       chain = new Float64Array(count),
       keep = new Int32Array(count),
@@ -471,25 +350,22 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
       moonEnd = new Int32Array(count),
       mark = new Int32Array(count),
       debuff = new Int32Array(count),
-      magicEnd = new Int32Array(count), magicAmount = new Float64Array(count),
-      breeze = new Int32Array(count),
       blood = new Int32Array(count);
-    const slots = catalog && o.loadouts && !singleET ? 9 : 8;
-    const etStacks = new Uint8Array(slots),
-      etUntil = new Int32Array(slots),
-      deduct = new Int32Array(slots),
+    const etStacks = new Uint8Array(8),
+      etUntil = new Int32Array(8),
+      deduct = new Int32Array(8),
       ready = new Int32Array(name.length),
       gReady = new Int32Array(5),
-      shrine = new Int32Array(slots),
-      innShield = new Float64Array(o.aliveMasks ? 9 : 8),
-      shieldExpiry = new Int32Array(o.aliveMasks ? 9 : 8),
+      shrine = new Int32Array(8),
+      innShield = new Float64Array(8),
+      shieldExpiry = new Int32Array(8),
       paid = new Int32Array(8),
-      guest = new Int32Array(o.aliveMasks ? 9 : 8),
-      water = new Int32Array(slots),
-      dream = new Int32Array(slots);
-    const purged = new Int32Array(slots),
-      etB = new Uint8Array(slots),
-      tB = new Int32Array(slots);
+      guest = new Int32Array(8),
+      water = new Int32Array(8),
+      dream = new Int32Array(8);
+    const purged = new Int32Array(8),
+      etB = new Uint8Array(8),
+      tB = new Int32Array(8);
     const available = (until, span, actor, at) => until > at && purged[actor] < until - span;
     const caps = name.map((_, k) => cap(k, o)),
       hp = [nmax, fmax],
@@ -516,7 +392,7 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         moonEnd,
         mark,
         debuff,
-        blood, breeze, magicEnd, magicAmount,
+        blood,
         deduct,
         ready,
         gReady,
@@ -528,7 +404,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         dream,
       ])
         arr.fill(0);
-      let surcharge = 0, nextBasic = false;
       let queen = 0,
         dBonus = 0,
         hBonus = 0,
@@ -541,11 +416,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         mitigation = 0,
         hot = 0,
         idol = 0,
-        legend = 0, prayer = 0, cheer = 0, cheerSp = 0, cheerCd = 0, dj = 0, domain = 0, study = 0, clinic = 0, clinicMask = 0, clinicPower = 0,
-        bunny = 0,
-        hood = 0,
-        hoodWard = 0,
-        hoodLeft = [0, 0],
         chapel = 0,
         moon = 0,
         mana = boss.初始SP,
@@ -559,7 +429,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         mine = 0,
         reserved = 0,
         death = 0,
-        secondFallen = false,
         minLife = 1,
         half = 0,
         trace = log ? [] : null,
@@ -579,52 +448,16 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         etRisk = 0,
         openingGauge = 0,
         d13Direct = 0;
-      function magicPlus(a,t) {
-        if (olivier) return legend > t ? 1 : 0;
-        if (!support) return 0;
-        if (elpis) return available(prayer,6,a,t) ? 0.8 : 0;
-        if (domain > t) return 0.6;
-        if (study > t) return 0.5;
-        return clinic > t && (clinicMask & (1<<a)) ? clinicPower : 0;
-      }
-      function extraAmp(z,t,wind=true) {
-        if (magicEnd[z] > t) return magicAmount[z];
-        return domain>t ? 0.5 : wind && breeze[z]>t ? 1.5 : 0;
-      }
       hp[0] = nmax;
       hp[1] = fmax;
       for (let i = 0, t = 1; i < plan.length; i += width, t += 2) {
-        // Optional live planner loadouts. Archived replays keep their original fixed inputs.
-        if (o.loadouts) {
-          const panels = o.loadouts[i / width];
-          o.aux = panels;
-          o.glacia = panels[4].stat;
-          o.heal = o.helenaMatk = panels[1].stat;
-          o.shield = panels[2].stat * 11;
-          for (let j = 0; j < 2; j++) {
-            const v = panels[6+j];
-            atk[j] = v.stat;
-            rate[j] = v.cr * 0.01;
-            crit[j] = v.cd * 0.01;
-            attr[j] = v.prop * 0.01;
-            maxhp[j] = v.hp;
-            hp[j] = i ? Math.min(hp[j], v.hp) : v.hp;
-            raw[j] = (1 - Math.min(v.def, 90) / 100) * v.element.incoming;
-          }
-        }
-        // The planner supplies the opening roster for each pair of turns. Keep
-        // timed buffs already granted to allies, but remove a fallen aura source.
-        const alive = (o.aliveMasks?.[i / width] ?? 0x1ff) & (secondFallen ? 255 : 511);
-        let arrival;
-        if (!(alive & 1)) mitigation = 0;
-        if (!(alive & 4)) aura = 0;
         const g = plan[i + 10],
           turnBoard = boards[plan[i + 9]],
-          extra = slots === 9 && t >= secondJoin && (alive & 256) && turnBoard.second,
-          pos = extra ? [...turnBoard.p, extra.pos] : turnBoard.p,
-          cover = (turnBoard.covered | (extra && near(pos[0],extra.pos) ? 256 : 0)) & alive,
+          pos = turnBoard.p,
+          cover = turnBoard.covered,
           seq = orders[plan[i + 8]][kind(plan[i + 1]) === 6 ? 1 : 0];
-        if (o.ring && !o.preview && t === 1 && (cover !== 255 || kind(plan[i]) !== 1)) return null;
+        if (o.ring && !o.preview && t === 1 && (pos[0] !== 12 || cover !== 255 || kind(plan[i]) !== 1))
+          return null;
         if (
           o.wrap &&
           t === 3 &&
@@ -633,7 +466,7 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
           return null;
         if (o.noWrap && kind(plan[i + 1]) === 6 && seq[7] === 1) return null;
         if (o.noLake && g === 2) return null;
-        const last = o.endOnAlly && i + width === plan.length,
+        const last = t === 13,
           start = mana,
           costs = log ? [] : null;
         if (g) {
@@ -643,30 +476,17 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             if (o.minLinks && chargeAt < o.minLinks) return null;
             const loss = (100 * sum) / o.hp;
             openingGauge = chargeAt + loss * 75;
-            if (o.checkGauge && openingGauge < 1000 + (o.chargePad || 0))
-              return o.diagnostic && log
-                ? { invalid: 'gauge', failT: t, available: start, openingGauge,
-                    trace, pressure, reserved, half, total: sum, kill: 0, death }
-                : null;
+            if (o.checkGauge && chargeAt + loss * 75 < 1000 + (o.chargePad || 0)) return null;
             if (o.requireSummon && first !== o.requireSummon) return null;
           }
-          if (first < o.early || gReady[g] > t || t >= first + 6)
-            return o.diagnostic && log
-              ? { invalid: 'hero', failT: t, available: start, first, earliest: o.early, readyAt: gReady[g],
-                  trace, pressure, reserved, half, total: sum, kill: 0, death }
-              : null;
+          if (first < o.early || gReady[g] > t || t >= first + 6) return null;
           gReady[g] = t + (g === 2 || g === 3 ? 8 : 2);
         }
-        if ((kind(plan[i + 2]) === 22) !== (t === secondJoin - 2)) return null;
-        // The first ET was summoned at the opening. Lake clears existing cooldowns
-        // only after that turn's actions are locked, so it must precede this cast.
-        if (t === secondJoin - 2 && (catalog ? !gReady[2] || g === 2 : plan[54] !== 2))
-          return o.diagnostic && log
-            ? { invalid: 'ET', failT: t, available: start, trace, pressure, reserved, half, total: sum, kill: 0, death }
-            : null;
-        const second = t >= secondJoin && (alive & 256) ? turnBoard.second : null;
-        if (t >= secondJoin && (alive & 256) && !second) return null;
-        if (second || o.aliveMasks) addET(etB, tB, t, 0, o.et);
+        if (t === 11 && plan[57] === 88 && plan[54] !== 2) return null;
+        if (t !== 11 && kind(plan[i + 2]) === 22) return null;
+        const second = t >= 13 ? turnBoard.second : null;
+        if (t >= 13 && !!second !== (plan[57] === 88)) return null;
+        if (second) addET(etB, tB, t, 0, o.et);
         const queued = booking(t, half, pressure, closed, sum, o.hp);
         if (queued === 'C1' && !reserved) reserved = t;
         // A low T12 reading cannot undo C1. By default the next enemy action
@@ -677,7 +497,7 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         }
         if (queued === 'C2' && o.mineOnQueue) {
           mine = t;
-          blocked = t + mineDuration;
+          blocked = t + 10;
           closed = t;
         }
         const breakActive = broken > 0 && t >= broken && t < broken + (o.shortBreak ? 2 : 3);
@@ -689,22 +509,13 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
           stageBefore = sum,
           discounts = 0;
         for (let a = 0; a < 8; a++) {
-          if (!(alive & (1 << a))) continue;
           const k = kind(plan[i + a]),
             b = stage(plan[i + a]),
             free = k === 18 && moon > t;
-          if (b > caps[k] || !types[a].includes(k)) return null;
-          if (!free && ready[k] > t)
-            return o.diagnostic && log
-              ? { invalid: 'CD', failT: t, actor: a, readyAt: ready[k], available: start,
-                  trace, pressure, reserved, half, total: sum, kill: 0, death }
-              : null;
-          const extraSP = skills?.[k]?.[b] ? skills[k][b].SP - sp[k]
-            : b + ((k === 39 || k === 16 || k === 29 || k === 25 || k === 36) && b ? 1 : 0);
-          const add = (k === 39 && surcharge > t ? 2 : 0) + extraSP;
+          if (b > caps[k] || (!free && ready[k] > t) || !types[a].includes(k)) return null;
+          const add = b + (k === 16 && b ? 1 : 0);
           if (log && !free && deduct[a] > t && sp[k] + add > 0) discounts |= 1 << a;
-          const discount = a===3 && available(cheer,8,a,t) ? 2 : deduct[a] > t ? 1 : 0;
-          paid[a] = free ? 0 : Math.max(0, sp[k] + add - discount);
+          paid[a] = free ? 0 : Math.max(0, sp[k] + add - (deduct[a] > t ? 1 : 0));
           burst += add;
           mana -= paid[a];
           returns += refund[k];
@@ -729,27 +540,21 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         // Lock choices against the pre-turn cooldown state. Clear old timers before registering this turn's casts.
         const oldReady = log ? Array.from(ready) : null;
         if (g === 2) clearOld(ready, plan, i, t);
-        let restored = 0, cheerEnemy = 0;
+        let restored = 0;
         const spent = start - mana,
-          guard = blocked > t ? mineFactor : 1,
+          guard = blocked > t ? 0.1 : 1,
           inv = g === 3 || breakActive;
         addET(etStacks, etUntil, t, 0, o.et);
         const etBefore = log ? Array.from(etStacks) : null;
-        let etMask = 0,
+        let wallLive = [0, 0, 0, 0, 0, 0, 0, 0],
+          etMask = 0,
           refMask = 0,
           whiteChain = 0,
           dispel = null;
         // The off-pattern T3 board is allowed only in the two-round calibration fixture.
         const observed = o.replay && plan.length === 2 * width && t === 3;
-        const wiped = !wind4 && carry !== 4 && alt !== 4 && !celia && t === 3 && o.glaciaBait && slot !== 4 && (alive & 16) && hazard(t, pos[4]);
-        // A lone Purifying Priestess may take the contract instead. Only Glacia
-        // has a measured C3 exception. Other targets keep the standard hit.
-        const priestess = t === 3 && catalog && o.loadouts && (slot === 3 || slot === 4) &&
-          kind(plan[i + slot]) === 21 && (alive & (1 << slot)) && hazard(t, pos[slot]);
-        const contractActor = wiped ? 4 : priestess ? slot : -1;
-        if (t === 3 && !observed && pos.some((p, a) => (alive & (1 << a)) && hazard(t, p) && a !== contractActor)) return null;
-        let forcedCrit = false;
-        let detonatedOnKill = false;
+        const wiped = t === 3 && o.glaciaBait && slot !== 4 && hazard(t, pos[4]);
+        if (t === 3 && !observed && pos.some((p, a) => hazard(t, p) && !(wiped && a === 4))) return null;
         const helperLog = log ? [] : null;
         const gHits = g === 1 || g === 3 ? 1 : g === 4 ? 9 : 0;
         for (let z = 0; z < count; z++) {
@@ -768,13 +573,7 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             totalLinks += gHits;
 
             if (g === 4) {
-              // Lancelot has 12,000 ATK, no crit, nine hits at 800% each.
-              for (let h = 0; h < gHits; h++) {
-                const before = prior + h, mult = 1 + Math.min(100, before) * coef;
-                const damage = down(96000 * w * mult * partGuard(z, t, mountain, guard));
-                sum += damage;
-                if (log) helperLog.push({cell:loc(cells[z]), prior:before, coef, w, raw:96000, damage});
-              }
+              for (let h = 0; h < 9; h++) sum += down(96000 * w * (1 + Math.min(100, prior + h) * coef));
               continue;
             }
             const raw = g === 1 ? 84000 : 600000,
@@ -783,48 +582,27 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             if (log) helperLog.push({ cell: loc(cells[z]), prior, coef, w, raw, damage: v });
           }
         }
-        let secondBasic = false;
-        for (let j = 0; j < 8 || secondBasic;) {
-          const a = secondBasic ? 8 : seq[j++],
-            k = a === 8 ? 0 : kind(plan[i + a]),
-            b = a === 8 ? 0 : stage(plan[i + a]),
-            skill = skills?.[k]?.[b],
+        for (let j = 0; j < 8; j++) {
+          const a = seq[j],
+            k = kind(plan[i + a]),
+            b = stage(plan[i + a]),
             bit = 1 << a,
             free = k === 18 && moon > t;
-          // ET #2 has its own action and remains in the same order slot even
-          // when ET #1 falls. Both machines keep separate stacking timers.
-          secondBasic = !!(a === 5 && extra && !extra.skill);
-          const priorSecondStacks = etB[a];
-          if (a === 5 && second) {
-            if (second.skill) addET(etB, tB, t, (second.mask | (extra ? 256 : 0)) & alive, o.et);
-            else if (secondBasic) returns++;
-            else {
-              const bx = range(0, second.pos, o, 5),
-                links = (alive & 1) && kind(plan[i]) === 2 && near(pos[0], second.pos) ? 2 : 1;
-              for (let z of bx) {
-                chain[z] += links;
-                totalLinks += links;
-              }
-              returns++;
-            }
-          }
-          if (!(alive & bit)) continue;
           if (k && !free) ready[k] = recoverAt(t, k, b, o.full);
           let cooldowns = log && k === 6 ? [] : null;
-          let next = null;
           const s0 = sum;
           if (a === 7 && k !== 18 && !o.keepMoon) moon = 0;
           if (k === 18 && !free) moon = t + 6;
           if (k >= 1 && k <= 3) refMask = cover;
           if (k === 1 || k === 3)
-            for (let z = 0; z < slots; z++)
+            for (let z = 0; z < 8; z++)
               if (cover & (1 << z)) {
                 if (k === 1) {
                   deduct[z] = t + 8;
                   water[z] = t + 8;
                 } else {
                   dream[z] = t + 6;
-                  dreamVal[z] = skill && !o.selfDream ? skill.VALUE1 / 100 : 1.25 + (o.selfDream ? 0 : 0.5 * b);
+                  dreamVal[z] = 1.25 + (o.selfDream ? 0 : 0.5 * b);
                 }
               }
           if (k === 2) white = cover;
@@ -832,14 +610,10 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
           if (k === 4) defense = t + 4;
           if (k === 5) {
             idol = t + 4;
-            hBonus = skill ? skill.VALUE1 / 100 : 1.15 + 0.25 * b;
+            hBonus = 1.15 + 0.25 * b;
           }
           if (k === 6) {
-            let cursor = j - 1;
-            do {
-              next = nextActor(seq, cursor++);
-              if (next === 5 && !(alive & 32) && second) next = 8;
-            } while (!(alive & (1 << next)));
+            let next = nextActor(seq, j);
             guest[next] = t + 8;
             innVal[next] = innBonus(b);
             if (b === 3) {
@@ -847,67 +621,47 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
                 2 *
                 (o.helenaMatk ?? 3114) *
                 (1 +
-                  magicPlus(a,t) + (available(idol, 4, a, t) ? hBonus : 0) +
+                  (available(idol, 4, a, t) ? hBonus : 0) +
                   (available(queen, 4, a, t) ? 0.8 : 0) +
                   (available(queen - 2, 2, a, t) ? 0.7 : 0));
-              if (catalog) innShield[next] = down(innShield[next]);
               shieldExpiry[next] = t + 8;
             }
-            for (let q of types[next] ?? [])
+            for (let q of types[next])
               if (ready[q] > t) {
                 if (log) cooldowns.push({ k: q, from: ready[q], to: Math.max(t, ready[q] - 2) });
                 ready[q] = Math.max(t, ready[q] - 2);
               }
           }
-          if (k === 24) prayer = t + 6;
-          if (k === 27) {
-            cheer=t+8;
-            cheerSp=skill ? skill.VALUE4 : b?2:1;
-            cheerCd=skill ? skill.VALUE2 / 100 : 2.5+Math.max(0,b-1);
-          }
-          if (k === 25 && b) dj = t + 4;
-          if (k === 31) {
-            clinic = t + (b === 3 ? 6 : 4);
-            clinicPower = skill ? skill.VALUE1 / 100 : 1.2 + 0.25*Math.min(b,2);
-            clinicMask = pos.reduce((mask,q,i)=>mask |
-              (Math.abs(x(q)-x(pos[a])) + Math.abs(y(q)-y(pos[a])) <= 2 ? 1<<i : 0),0);
-          }
-          if (k === 32) study = t + 2;
-          if (k === 35) legend = t + 10;
-          if (k === 33) domain = t + 10;
           if (k === 20) queen = t + 4;
           if (k === 21)
-            for (let target = 0; target < slots; target++)
-              if ((alive & (1 << target)) && diamond(pos[a], pos[target])) shrine[target] = t + 6;
+            for (let target = 0; target < 8; target++)
+              if (diamond(pos[a], pos[target])) shrine[target] = t + 6;
           if (k === 7) {
             aura = t + 8;
-            dBonus = skill ? skill.VALUE1 / 100 : 2.2 + 0.25 * b;
+            dBonus = 2.2 + 0.25 * b;
           }
-          if (k === 8) {
-            // Snapshot the caster's magic at cast time, before subsequent actions.
-            // An aura refresh restores that grant, independent of later buffs.
-            if (catalog && o.loadouts) {
-              const magic = down(o.aux[a].stat * (1 + magicPlus(a,t) +
-                (available(idol, 4, a, t) ? hBonus : 0) +
-                (available(queen, 4, a, t) ? 0.8 : 0) +
-                (available(queen - 2, 2, a, t) ? 0.7 : 0)));
-              ward = down(magic * skill.VALUE1 / 100);
-            } else ward = o.shield;
-          }
-          if (k === 23) {
-            hood = t + 6;
-            hoodWard = t + 4;
-            hoodLeft.fill(down(o.aux[3].hp * 1.5));
-          }
+          if (k === 8) ward = o.shield;
           if (k === 9) chapel = t + 4;
           if (k === 10) {
-            lBonus = skill ? skill.VALUE2 / 100 : 1.3 + 0.15 * b;
+            lBonus = 1.3 + 0.15 * b;
             hot = t + 6;
             healing = t + 4;
           }
           if (k === 14) {
-            etMask = (turnBoard.amplified | (extra && diagonal(pos[5],pos[8]) ? 256 : 0)) & alive;
+            etMask = turnBoard.amplified;
             addET(etStacks, etUntil, t, etMask, o.et);
+          }
+          if (a === 5 && second) {
+            if (second.skill) addET(etB, tB, t, second.mask, o.et);
+            else {
+              let bx = range(0, second.pos, o, 5),
+                links = kind(plan[i]) === 2 && near(pos[0], second.pos) ? 2 : 1;
+              for (let z of bx) {
+                chain[z] += links;
+                totalLinks += links;
+              }
+              returns++;
+            }
           }
           let cast = log
             ? {
@@ -915,189 +669,75 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
                 k,
                 b,
                 pos: pos[a],
-                sp: a === 8 ? 0 : paid[a],
+                sp: paid[a],
                 free,
                 back: refund[k],
-                next,
+                next: k === 6 ? nextActor(seq, j) : null,
                 cooldowns,
                 innPct: k === 6 ? Math.round(100 * innBonus(b)) : undefined,
-                innWard: k === 6 && b === 3 ? innShield[next] : undefined,
+                innWard: k === 6 && b === 3 ? innShield[nextActor(seq, j)] : undefined,
                 readyAt: k ? ready[k] : 0,
-                discount: free ? 0 : a===3 && available(cheer,8,a,t) && sp[k] ? 2 : discounts & bit ? 1 : 0,
+                discount: discounts & bit ? 1 : 0,
               }
             : null;
-          if (k === 30) bunny = t + 6;
-          const step = 1 + (white & bit ? 1 : 0) + (k === 12 && b === 3 ? 1 : 0) +
-            (a === 4 && available(bunny, 6, a, t) ? 1 : 0);
-          // Attacks advance all targeted parts simultaneously. A weak part reaching
-          // the threshold guarantees subsequent hits on every tile through enemy end.
-          let critAt = Infinity;
-          if (catalog && !o.allCrit) {
-            if (!forcedCrit) forcedCrit = chain.some((n,z) => weak[z] && n >= critLimit);
-            if (forcedCrit) critAt = 0;
-            else if (!k || skill?.chain)
-              for (const z of range(k,pos[a],o,a))
-                if (weak[z]) critAt = Math.min(critAt, Math.ceil((critLimit-chain[z])/step));
-            if (cast) cast.critFrom = Number.isFinite(critAt) ? critAt : null;
-          }
-          if (k === 43 || k === 35 || k === 36 || k === 38 || k === 34 || (k >= 28 && k <= 30)) {
-            const targets = range(k,pos[a],o,a);
-            if (k === 36) {
-              const recovery = targets.length * (b ? 2 : 1);
-              returns += recovery;
-              if (log) cast.back = recovery;
-            }
-            const u = o.aux[a], hits = k === 43 ? skill.chain : k === 38 ? 7 : k === 35 ? 6 : k === 36 ? 1 : k === 34 ? 4 : k === 28 ? 7 : k === 29 ? (b ? 7 : 5) : 3;
-            const coefficient = k === 43 ? skill.VALUE2 / 100 : k === 38 ? 0.25 : k === 36 ? 2.5 + targets.length * [0.5,0.9,1.1,1.3][b] : k === 35 || k === 34 ? 0.9 : k === 28 ? 0.35 : k === 29 ? 0.58 : 1.6;
-            const cr = u.cr / 100 + (available(hood,6,a,t) ? 0.5 : 0) +
-              (available(aura, 8, 2, t) && cross(pos[2], pos[a]) ? 0.3 : 0) +
-              (available(idol, 4, a, t) ? 0.5 : 0) + (available(chapel, 4, a, t) ? 0.5 : 0);
-            const bonus = u.cd / 100 + (dream[a] > t ? dreamVal[a] : 0) +
-              (available(hood,6,a,t) ? 3 : 0) + Math.max(0, cr-1) * 6;
-            const magic = u.stat * (1 + magicPlus(a,t) + (available(idol, 4, a, t) ? hBonus : 0) +
-              (available(queen, 4, a, t) ? 0.8 : 0) + (available(queen-2,2,a,t) ? 0.7 : 0));
-            const amp = 1 + (inv ? 2 : 0) + (guest[a] > t ? innVal[a] : 0) + (shrine[a] > t ? 1.2 : 0);
-            if (log) Object.assign(cast, {hits, coefficient, magic, chance:cr, bonus, detail:[], links: hits*step});
-            const prop = u.element.wind ? u.prop / 100 + (water[a]>t?0.5:0) + (white&bit?1:0)
-              + (available(aura,8,2,t) && cross(pos[2],pos[a])?dBonus:0) + (etStacks[a]+etB[a])*0.5 : u.element.prop;
-            if (log) cast.prop = prop;
-            for (const z of targets) {
-              const before = chain[z], start = sum;
-              // Priestess applies magic vulnerability to each covered part before her hit.
-              if (k === 43) {
-                magicEnd[z] = t + 2;
-                magicAmount[z] = skill.VALUE1 / 100;
-              }
-              for (let h = 0; h < hits; h++) {
-                const ch = chain[z], fac = (weak[z] ? 2 : 1) * (1 + Math.min(100,ch)*(debuff[z]>t ? 0.13 : 0.1));
-                const extra = available(hot, 6, a, t) && ch >= 10 ? lBonus : 0;
-                const pr = roll(t,k,h,(catalog ? h>=critAt : weak[z]&&ch>=3) ? 1 : Math.min(1,cr));
-                sum += down(down(baseHit(magic,coefficient,prop,bonus,pr)*fac)*(amp+extra+extraAmp(z,t,u.element.wind)+(u.element.wind&&t>=5&&t<=11?1:0))*partGuard(z,t,mountain,guard));
-                if (k === 34 && h === 0) {
-                  magicEnd[z] = t + 4;
-                  magicAmount[z] = z === rows[y(pos[a])][1] ? 1.2 : 1;
-                }
-                chain[z] += step; totalLinks += step;
-              }
-              if (log) cast.detail.push({cell:loc(cells[z]), before, chain:chain[z], damage:sum-start});
-            }
-            if (log) cast.damage = sum - s0;
-          }
-          if ((carry && a === carry) || (venaka && a === 3 && k !== 27) || (wind4 && a === 4)) {
-            const u=o.aux[a], list=range(k,pos[a],o,a);
-            const d=available(aura,8,2,t) && cross(pos[2],pos[a]), h=available(idol,4,a,t);
-            const chapelOn = available(chapel,4,a,t);
-            const magic = physical && a === physical ? u.stat*(chapelOn ? 1 + (skills?.[9][0].VALUE1 ?? 115) / 100 : 1)
-              : u.stat*(1+(h?hBonus:0)+(available(dj,4,a,t)?1:0)+(available(queen,4,a,t)?0.8:0)+(available(queen-2,2,a,t)?0.7:0));
-            const cr=u.cr*0.01+(d?0.3:0)+(h?0.5:0)+(chapelOn?0.5:0);
-            const bonus=u.cd*0.01+(available(cheer,8,a,t)?cheerCd:0)+(dream[a]>t?dreamVal[a]:0)+Math.max(0,cr-1)*6;
-            const prop=u.prop*0.01+(water[a]>t?0.5:0)+(white&bit?1:0)+(d?dBonus:0)+(etStacks[a]+etB[a])*0.5;
-            const amp=(inv?2:0)+(t>=5&&t<=11?1:0)+(guest[a]>t?innVal[a]:0)+(shrine[a]>t?1.2:0)+(!k&&nextBasic&&a===yozakura?12:0);
-            const hits = skill?.chain ?? (k===40 ? 3 : 1);
-            if (yozakura && a===yozakura) nextBasic = k===40;
-            if (k===39) {
-              surcharge = t+6;
-              if (b>=2) {
-                returns += list.length;
-                if (log) cast.back = list.length;
-              }
-            }
-            const coef=skill ? (k === 40 || k === 26 ? skill.VALUE2 : skill.VALUE1) / 100 : k===40 ? 2.85 : k===39 ? (b===3 ? 22.4 : b ? 19.6 : 14) : k===25 ? 10+1.5*Math.max(0,b-1) : k===26 ? 4 : 1;
-            if(log) Object.assign(cast,{cells:list,links:step*hits,hits,magic,prop,bonus,amp,detail:[]});
-            for(const z of list) {
-              if(k===26) breeze[z]=t+4;
-              const before = chain[z], priorDamage = sum;
-              for (let h=0;h<hits;h++) {
-              const ch=chain[z], w=weak[z]?2:1, scale=1+Math.min(100,ch)*(debuff[z]>t?0.13:0.10);
-              const pr=roll(t,k,a,(catalog ? h>=critAt : weak[z]&&ch>=3)?1:Math.min(1,cr));
-              const hit=baseHit(magic,coef,prop,bonus,pr);
-              const damage=down(down(hit*w*scale)*(1+amp+extraAmp(z,t)+(available(hot,6,a,t)&&ch>=10?lBonus:0))*partGuard(z,t,mountain,guard));
-              chain[z]+=step;
-              totalLinks+=step;
-              sum+=damage;
-              }
-              if(log) cast.detail.push({cell:loc(cells[z]),before,chain:chain[z],damage:sum-priorDamage,breeze:breeze[z]>t});
-            }
-            if(log) cast.damage=sum-s0;
-          } else if (k === 0 || k === 11 || k === 12 || k === 13) {
+          const step = 1 + (white & bit ? 1 : 0) + (k === 12 && b === 3 ? 1 : 0);
+          if (k === 0 || k === 11 || k === 12 || k === 13) {
             const list = range(k, pos[a], o, a),
               links = (k === 11 || k === 12 ? 5 : k === 13 ? 3 : 1) * step;
-            const partDamage = log && o.loadouts ? list.map((z)=>({cell:loc(cells[z]),before:chain[z],chain:chain[z]+links,stacks:bleed[z],damage:0})) : null;
             if (o.full && o.glacia && (k === 12 || k === 13)) {
               const raw = down(
                 down(
                   o.glacia *
                     (1 +
-                      magicPlus(a,t) + (available(idol, 4, a, t) ? hBonus : 0) +
+                      (available(idol, 4, a, t) ? hBonus : 0) +
                       (available(queen, 4, a, t) ? 0.8 : 0) +
                       (available(queen - 2, 2, a, t) ? 0.7 : 0))
-                ) * (skill ? skill.VALUE1 / 100 : k === 12 ? 1.6 : 3.6)
+                ) * (k === 12 ? 1.6 : 3.6)
               );
 
               const gain = o.glaciaAmp && shrine[a] > t ? 2.2 : 1;
-              for (let z of list) {
-                const beforePart = sum;
+              for (let z of list)
                 for (let h = 0; h < links; h += step)
                   sum += down(
                     down(
                       raw *
                         (weak[z] ? 2 : 1) *
                         (1 + Math.min(100, chain[z] + h) * (0.1 + (debuff[z] > t ? 0.03 : 0)))
-                    ) * (gain + (magicEnd[z]>t ? magicAmount[z] : 0))
+                    ) *
+                      (gain + (available(hot, 6, a, t) && chain[z] + h >= 10 ? lBonus : 0))
                   );
-                if(partDamage)partDamage[list.indexOf(z)].damage=sum-beforePart;
-              }
             }
 
-            // Liberta's Miracle Rose uses maximum HP. Follow the T13 model,
-            // using the selected equipment and the chain before each hit.
-            const rose = carry !== 3 && alt !== 3 && slot !== 3 && !rou && !support && a === 3 && o.loadouts && (k === 11 || k === 0);
-            if (rose) {
-              const u = o.aux[a], chapelOn = available(chapel, 4, a, t);
-              const cr = u.cr / 100 + (k === 11 ? 1 : 0) +
-                (available(aura, 8, 2, t) && cross(pos[2], pos[a]) ? 0.3 : 0) +
-                (available(idol, 4, a, t) ? 0.5 : 0) + (chapelOn ? 0.5 : 0);
-              const bonus = u.cd / 100 + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, cr - 1) * 6;
-              const direct = baseHit(k === 11 ? u.hp : u.stat * (chapelOn ? 2.15 : 1),
-                k === 11 ? 0.12 : 1, 0, bonus, roll(t, k, a, forcedCrit ? 1 : Math.min(1, cr)));
-              for (const z of list) {
-                const before = sum;
-                for (let h = 0; h < links; h += step) {
-                  const ch = chain[z] + h;
-                  const factor = 1 + Math.min(ch, 100) * (debuff[z] > t ? 0.13 : 0.1);
-                  const amp = 1 + (inv ? 2 : 0) + (guest[a] > t ? innVal[a] : 0) +
-                    (available(hot, 6, a, t) && ch >= 10 ? lBonus : 0);
-                  sum += down(down(down(direct * (weak[z] ? 2 : 1) * factor) * amp * partGuard(z, t, mountain, guard)) * (1 + u.element.prop));
-                }
-                if (partDamage) partDamage[list.indexOf(z)].damage = sum - before;
-              }
-            }
-            if (!rose && k === 0 && (a < 6 || a === 8) && o.aux?.[a])
+            if (k === 0 && a < 6 && a !== 3 && o.aux?.[a])
               for (let z of list) {
                 const u = o.aux[a],
                   dm = available(aura, 8, 2, t) && cross(pos[2], pos[a]);
-                const cr = u.cr * 0.01 + (available(prayer,6,a,t)?0.35:0) + (available(hood,6,a,t)?0.5:0) + (dm ? 0.3 : 0) + (available(idol, 4, a, t) ? 0.5 : 0);
-                const bonus = u.cd * 0.01 + (available(hood,6,a,t)?3:0) + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, cr - 1) * 6;
+                const cr =
+                  u.cr * 0.01 +
+                  (dm ? 0.3 : 0) +
+                  (available(idol, 4, a, t) ? 0.5 : 0) +
+                  (available(chapel, 4, a, t) ? 0.5 : 0);
+                const bonus = u.cd * 0.01 + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, cr - 1) * 6;
                 const stat =
                   u.stat *
                   (1 +
-                    magicPlus(a,t) + (available(idol, 4, a, t) ? hBonus : 0) +
+                    (available(idol, 4, a, t) ? hBonus : 0) +
                     (available(queen, 4, a, t) ? 0.8 : 0) +
                     (available(queen - 2, 2, a, t) ? 0.7 : 0));
-                const prop = u.element.wind
-                  ? u.prop * 0.01 +
+                const prop = u.wind
+                  ? 0.5 +
                     (water[a] > t ? 0.5 : 0) +
                     (white & bit ? 1 : 0) +
                     (dm ? dBonus : 0) +
-                    (etStacks[a] + priorSecondStacks) * 0.5
-                  : u.element.prop;
+                    etStacks[a] * 0.5
+                  : 0;
                 const amp =
-                  (u.element.wind && t >= 5 && t <= 11 ? 1 : 0) + extraAmp(z,t,u.element.wind) +
+                  (available(hot, 6, a, t) && chain[z] >= 10 ? lBonus : 0) +
+                  (u.wind && t >= 5 && t <= 11 ? 1 : 0) +
                   (inv ? 2 : 0) +
                   (guest[a] > t ? innVal[a] : 0) +
                   (shrine[a] > t ? 1.2 : 0);
-                const actual = catalog && a === 3 && rou ? u.stat : a === 3 && (support === "泰瑞絲" || support === "艾尼爾") ? u.stat * (1 + magicPlus(a,t) + (domain>t?0.4:0)) : stat;
-                const hit = baseHit(actual, 1, prop, bonus, !catalog || forcedCrit ? 1 : roll(t,k,a,Math.min(1,cr)));
+                const hit = baseHit(stat, 1, prop, bonus, 1);
                 const damage = down(
                   down(
                     hit *
@@ -1121,19 +761,59 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
                     damage,
                   };
               }
-            if (k === 0 && (a === 6 || a === 7))
+            if ((k === 11 || (k === 0 && a === 3)) && o.rose) {
+              const sheet = o.rose,
+                dm = available(aura, 8, 2, t) && cross(pos[2], pos[a]);
+              const cr =
+                sheet.cr * 0.01 +
+                (k === 11 ? 1 : 0) +
+                (dm ? 0.3 : 0) +
+                (available(idol, 4, a, t) ? 0.5 : 0) +
+                (available(chapel, 4, a, t) ? 0.5 : 0);
+              const bonus = Math.min(
+                100,
+                sheet.cd * 0.01 + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, cr - 1) * 6
+              );
+              const amp = 1 + (inv ? 2 : 0) + (guest[a] > t ? innVal[a] : 0);
+              const attack =
+                k === 11 ? sheet.hp : sheet.stat * (1 + (available(chapel, 4, a, t) ? 1.15 : 0));
+              const direct = baseHit(attack, k === 11 ? 0.12 : 1, 0, bonus, 1);
+              const detail = log ? [] : null;
+              let amount = 0;
+              for (let z of list) {
+                const before = chain[z];
+                let deal = 0;
+                for (let j = 0; j < (k === 11 ? 5 : 1); j++) {
+                  const ch = before + j * step,
+                    factor = 1 + Math.min(ch, 100) * (0.1 + (debuff[z] > t ? 0.03 : 0));
+                  const scale = amp + (available(hot, 6, a, t) && ch >= 10 ? lBonus : 0);
+                  const hit = down(
+                    down(direct * (weak[z] ? 2 : 1) * factor) * scale * partGuard(z, t, mountain, guard)
+                  );
+                  deal += down(hit * 0.5);
+                }
+                amount += deal;
+                if (log) detail.push({ cell: loc(cells[z]), before, deal });
+              }
+              sum += amount;
+              if (log) {
+                cast.damage = amount;
+                cast.rose = { dm, cr, bonus, amp, attack, direct, step, detail };
+              }
+            }
+            if (k === 0 && a >= 6)
               for (let z of list) {
                 const ix = a - 6,
                   p = available(aura, 8, 2, t) && cross(pos[2], pos[a]),
                   cr =
-                    rate[ix] + (available(prayer,6,a,t)?0.35:0) + (available(hood,6,a,t)?0.5:0) +
+                    rate[ix] +
                     (p ? 0.3 : 0) +
                     (available(idol, 4, a, t) ? 0.5 : 0) +
                     (available(chapel, 4, a, t) ? 0.5 : 0);
                 const dmg = baseHit(
                   atk[ix] *
                     (1 +
-                      magicPlus(a,t) + (available(idol, 4, a, t) ? hBonus : 0) +
+                      (available(idol, 4, a, t) ? hBonus : 0) +
                       (available(queen, 4, a, t) ? 0.8 : 0) +
                       (available(queen - 2, 2, a, t) ? 0.7 : 0)),
                   1,
@@ -1142,15 +822,15 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
                     (white & bit ? 1 : 0) +
                     (p ? dBonus : 0) +
                     etStacks[a] * 0.5,
-                  Math.min(100, crit[ix] + (available(hood,6,a,t)?3:0) + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, cr - 1) * 6),
-                  roll(t, 0, a, forcedCrit ? 1 : Math.min(1, cr))
+                  Math.min(100, crit[ix] + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, cr - 1) * 6),
+                  roll(t, 0, a, Math.min(1, cr))
                 );
                 sum += down(
                   dmg *
                     (weak[z] ? 2 : 1) *
                     (1 + Math.min(100, chain[z]) * (0.1 + (debuff[z] > t ? 0.03 : 0))) *
                     (1 +
-                      (t >= 5 && t <= 11 ? 1 : 0) + extraAmp(z,t) +
+                      (t >= 5 && t <= 11 ? 1 : 0) +
                       (inv ? 2 : 0) +
                       (guest[a] > t ? innVal[a] : 0) +
                       (shrine[a] > t ? 1.2 : 0)) *
@@ -1161,8 +841,8 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
               chain[z] += links;
               totalLinks += links;
               if (k === 12) {
-                ceil[z] = skill?.VALUE3 ?? (b >= 2 ? 20 : 15);
-                keep[z] = t + (skill?.VALUE2 ?? (b ? 6 : 4));
+                ceil[z] = b >= 2 ? 20 : 15;
+                keep[z] = t + (b ? 6 : 4);
               }
             }
 
@@ -1170,10 +850,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
               cast.cells = list;
               cast.links = links;
               cast.damage = sum - s0;
-              if (partDamage) {
-                if(list.length===1)partDamage[0].damage=cast.damage;
-                cast.detail=partDamage;
-              }
             }
           }
           if (k >= 15 && k <= 19) {
@@ -1185,17 +861,17 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             if (k === 16) for (let n = 0; n < count; n++) if (mark[n] > t) marked++;
             if (k === 16) whiteChain = Math.min(10, marked);
             const chance =
-              rate[idx] + (available(prayer,6,a,t)?0.35:0) + (available(hood,6,a,t)?0.5:0) +
+              rate[idx] +
               (propAura ? 0.3 : 0) +
               (available(idol, 4, a, t) ? 0.5 : 0) +
               (available(chapel, 4, a, t) ? 0.5 : 0);
             const bonus = Math.min(
               100,
-              crit[idx] + (available(hood,6,a,t)?3:0) + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, chance - 1) * 6
+              crit[idx] + (dream[a] > t ? dreamVal[a] : 0) + Math.max(0, chance - 1) * 6
             );
             const queenPct =
                 (available(queen, 4, a, t) ? 80 : 0) + (available(queen - 2, 2, a, t) ? 70 : 0),
-              magic = atk[idx] * (1 + magicPlus(a,t) + (available(idol, 4, a, t) ? hBonus : 0) + queenPct / 100);
+              magic = atk[idx] * (1 + (available(idol, 4, a, t) ? hBonus : 0) + queenPct / 100);
             const prop =
               attr[idx] +
               (water[a] > t ? 0.5 : 0) +
@@ -1207,7 +883,7 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
               (inv ? 2 : 0) +
               (guest[a] > t ? innVal[a] : 0) +
               (shrine[a] > t ? 1.2 : 0);
-            const hits = skill ? (skill.HIT1 ?? skill.chain) :
+            const hits =
               k === 15
                 ? 10 + (b >= 2 ? 2 : 0)
                 : k === 16
@@ -1242,15 +918,11 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             for (let z of list) {
               const stacks = bleed[z] + (blood[z] > t ? 1 : 0);
               stackSum += stacks;
-              // Nekyndalia_1 applies ChainDMG after the first hit. Historical replays
-              // retain their original timing unless the live rules are requested.
-              const delayChain = k === 15 && b && o.markAfterFirstHit && debuff[z] <= t;
               if (k === 15) {
-                mark[z] = t + (skill?.VALUE2 ?? 6);
+                mark[z] = t + 6;
                 if (b) debuff[z] = t + 4;
               }
-              const coefficient = skill ?
-                (k === 19 && stacks ? stacks * (skill.VALUE2 / 100) : skill.VALUE1 / 100) :
+              const coefficient =
                 k === 15
                   ? o.markHit / 100 + (b === 3 ? 0.3 : 0)
                   : k === 16
@@ -1271,19 +943,18 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
                 current = sum;
               for (let h = 0; h < hits; h++) {
                 const ch = chain[z];
-                const pr = roll(t, k, h, (catalog ? h >= critAt : weak[z] && ch >= 3) ? 1 : Math.min(1, chance));
+                const pr = roll(t, k, h, weak[z] && ch >= 3 ? 1 : Math.min(1, chance));
                 const base = baseHit(magic, coefficient, prop, bonus, pr);
-                const hitFactor = delayChain && h === 0 ? 0.1 : factor;
                 v =
-                  down(base * mult * (1 + Math.min(100, ch) * hitFactor)) *
-                  (1 + amp + extraAmp(z,t) + (available(hot, 6, a, t) && ch >= 10 ? lBonus : 0));
+                  down(base * mult * (1 + Math.min(100, ch) * factor)) *
+                  (1 + amp + (available(hot, 6, a, t) && ch >= 10 ? lBonus : 0));
                 sum += down(v * reduction);
                 chain[z] += step;
                 totalLinks += step;
               }
               if (k === 17) {
                 summer[z] = Math.min(99, summer[z] + hits);
-                summerEnd[z] = t + (skill?.VALUE3 ?? 8);
+                summerEnd[z] = t + 8;
               }
               if (k === 18) {
                 moonDot[z] = Math.min(99, moonDot[z] + hits);
@@ -1312,13 +983,11 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
           if (log) costs.push(cast);
           if (o.cut && sum >= o.hp) {
             kill = t;
-            detonatedOnKill = k === 19;
             break;
           }
         }
         if (g === 2) returns += 25;
-        if ((alive & 8) && available(cheer,8,3,t)) returns += cheerSp;
-        if ((alive & (1 << slot)) && available(queen, 4, slot, t)) {
+        if (available(queen, 4, slot, t)) {
           returns++;
           restored++;
         }
@@ -1328,30 +997,30 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         const dotLog = log ? [] : null;
         const auraMask = log
           ? Array.from(pos).reduce(
-              (n, p, a) => n | (available(aura, 8, 2, t) && cross(pos[2], p) ? alive & (1 << a) : 0),
+              (n, p, a) => n | (available(aura, 8, 2, t) && cross(pos[2], p) ? 1 << a : 0),
               0
             )
           : 0;
         // Bleed uses the caster's current stats and the chain at the end of each side's turn.
         // A repeated cast refreshes its own stack group only. Record both sources separately.
-        function pulse(u, mask, barrier, finishing = false) {
+        function pulse(u, mask, barrier) {
           const cleanse = observed && u === 4 && hazard(3, pos[7]);
           const activeAura = !cleanse && available(aura, 8, 2, u) && cross(pos[2], pos[7]);
           const cr =
-            rate[1] + (!cleanse && available(prayer,6,7,u)?0.35:0) + (!cleanse && available(hood,6,7,u)?0.5:0) +
+            rate[1] +
             (activeAura ? 0.3 : 0) +
             (!cleanse && available(idol, 4, 7, u) ? 0.5 : 0) +
             (!cleanse && available(chapel, 4, 7, u) ? 0.5 : 0);
           const bonus = Math.min(
             100,
-            crit[1] + (!cleanse && available(hood,6,7,u)?3:0) + (!cleanse && dream[7] > u ? dreamVal[7] : 0) + Math.max(0, cr - 1) * 6
+            crit[1] + (!cleanse && dream[7] > u ? dreamVal[7] : 0) + Math.max(0, cr - 1) * 6
           );
           const magic =
             atk[1] *
             (cleanse
               ? 1
               : 1 +
-                magicPlus(7,u) + (available(idol, 4, 7, u) ? hBonus : 0) +
+                (available(idol, 4, 7, u) ? hBonus : 0) +
                 (available(queen, 4, 7, u) ? 0.8 : 0) +
                 (available(queen - 2, 2, 7, u) ? 0.7 : 0));
           const prop =
@@ -1376,15 +1045,14 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             if (blood[z] > u) {
               const fac =
                 (weak[z] ? 2 : 1) * (1 + Math.min(100, ch) * (0.1 + (debuff[z] > u ? 0.03 : 0)));
-              const scale = o.breakTick && (finishing || (u === 14 && broken === 14)) ? 3 : 1;
+              const scale = o.breakTick && broken === u ? 3 : 1;
               total += o.bloodDetail ? down(down(72000 * fac) * scale * armor) : down(72000 * armor);
-              if (finishing) break;
             }
-            if (finishing || !bleed[z]) continue;
+            if (!bleed[z]) continue;
             const factor =
               (weak[z] ? 2 : 1) * (1 + Math.min(100, ch) * (0.1 + (debuff[z] > u ? 0.03 : 0)));
-            const ampTotal = 1 + amp + extraAmp(z,u) + (available(hot, 6, 7, u) && ch >= 10 ? lBonus : 0);
-            const pr = roll(u, 'dot', 0, (catalog ? forcedCrit : weak[z] && ch >= 3) ? 1 : Math.min(1, cr));
+            const ampTotal = 1 + amp + (available(hot, 6, 7, u) && ch >= 10 ? lBonus : 0);
+            const pr = roll(u, 'dot', 0, weak[z] && ch >= 3 ? 1 : Math.min(1, cr));
             if (summerEnd[z] > u)
               s += down(down(baseHit(magic, summer[z], prop, bonus, pr) * factor) * ampTotal * armor);
             if (moonEnd[z] > u)
@@ -1405,31 +1073,13 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             });
           return total + s + m;
         }
-        // C1 hits before the dispel check. Only a surviving Pure White shield
-        // counts toward the limit. Archived plans have no per-unit loadouts.
-        function protectionAt(a, u) {
-          let factor = 1;
-          if (available(defense, 4, a, u)) factor *= 0.3;
-          if (available(mitigation, 6, 0, u) && (cover & (1 << a))) factor *= 0.5;
-          if (a === 2 && kind(plan[i + 2]) === 22 && o.node3) factor *= 0.8;
-          return factor;
-        }
-        function whiteShieldRemains(a, u) {
-          const panel = o.loadouts?.[i / width]?.[a];
-          if (!panel) return !o.ignoreBrokenShield || o.blockedShield?.includes(a);
-          let hit = pressureHit * (1 - Math.min(90, panel.def) / 100) * panel.element.incoming;
-          hit *= protectionAt(a, u);
-          if (ward && diamond(pos[2],pos[a]) && seq.indexOf(2) < seq.indexOf(0)) hit -= ward;
-          return down(panel.hp * 0.5) > down(hit);
-        }
         // Freeze every recipient's status before clearing anyone. Distinct persistent effects
         // count separately. The aura is one buff. An active Moon transformation counts once.
         function settlePressure(u) {
           let mask = 0;
           const rows = log ? [] : null,
             limit = o.pressureThreshold ?? 11;
-          for (let a = 0; a < (extra ? 9 : 8); a++) {
-            if (!(alive & (1 << a))) continue;
+          for (let a = 0; a < 8; a++) {
             let count = 0;
             const entries = log ? [] : null;
             const add = (source, effect, n = 1) => {
@@ -1441,7 +1091,7 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             if (white & (1 << a)) {
               add(2, '属性伤害');
               add(2, '连锁强化');
-              if (whiteShieldRemains(a, u)) add(2, '能量护盾');
+              if (wallLive[a]) add(2, '能量护盾');
             }
             if (dream[a] > u) add(3, '暴击伤害');
             if (available(mitigation, 6, 0, u) && cover & (1 << a)) add(3, '光环防护罩');
@@ -1459,12 +1109,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             if (a === 2 && available(aura, 8, 2, u) && o.selfAura) add(7, '光环来源');
             if (a === 7 && moon > u) add(18, '明月变身');
             if (ward && diamond(pos[2], pos[a])) add(8, '再生护盾');
-            if (available(prayer, 6, a, u)) {
-              add(24, '魔法力');
-              add(24, '致命率');
-            }
-            if (a === 3 && available(cheer,8,a,u)) add(27, '勝利應援', 3);
-            if (a === 3 && available(dj,4,a,u)) add(25, 'DJ 魔法力');
             if (available(chapel, 4, a, u)) {
               add(9, '攻击力');
               add(9, '暴击率');
@@ -1473,10 +1117,6 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             if (available(healing, 4, a, u)) add(10, '持续治疗');
             if (etUntil[a] > u && etStacks[a])
               add(14, '属性伤害 ×' + etStacks[a], o.countEtLayers ? etStacks[a] : 1);
-            if (catalog && tB[a] > u && etB[a])
-              add(14, '二號機屬性傷害 ×' + etB[a], o.countEtLayers ? etB[a] : 1);
-            if (a === 4 && available(bunny, 6, a, u)) add(30, '連鎖強化');
-            if (catalog && a === 4 && kind(plan[i + 4]) === 13) add(13, '魔法防護罩');
             if (a === 4 && plan[i + 4] === 51) add(12, '天守爆发 3 · 连锁强化');
             if (a === 6 && whiteChain) add(16, '连锁伤害 ×' + whiteChain);
             if (available(queen, 4, a, u)) {
@@ -1490,13 +1130,12 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             etRisk = Math.max(etRisk, count + (o.countEtLayers ? 0 : Math.max(0, etStacks[a] - 1)));
             const clear = !o.skipDispel && count >= limit;
             if (clear) mask |= 1 << a;
-            if (log) rows.push({ a, role: a === 8 ? "ET001 二號機" : roles[a], position: loc(pos[a]), count, clear, entries });
+            if (log) rows.push({ a, role: roles[a], position: loc(pos[a]), count, clear, entries });
           }
-          for (let a = 0; a < slots; a++)
+          for (let a = 0; a < 8; a++)
             if (mask & (1 << a)) {
               if (a === 7 && !o.keepMoon) moon = 0;
               purged[a] = u;
-              if (catalog) etB[a] = tB[a] = 0;
               etStacks[a] =
                 etUntil[a] =
                 water[a] =
@@ -1513,20 +1152,15 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
           if (log) dispel = { u, limit, mask, rows, moonUntil: moon };
         }
         if (t === 13) d13Direct = sum;
-        if (catalog && !o.allCrit && !forcedCrit) forcedCrit = chain.some((n,z) => weak[z] && n >= critLimit);
         const oldMask = mountain;
         if (t === 7 && (!inv || o.forceMountain)) mountain = mountainMask(bleed, end, blood, t + 1);
         const protectedParts = log ? cells.filter((c, z) => mountain & (1 << z)).map(loc) : null;
         if (o.dot && !kill) per = pulse(t, oldMask, guard);
-        // Live T15: after Dalvi detonates on BREAK the victory tally includes
-        // one remaining Lancelot tick. Do not run a full enemy turn on a kill.
-        else if (o.dot && o.loadouts && breakActive && detonatedOnKill)
-          per = pulse(t, oldMask, guard, true);
         for (let z = 0; z < count; z++) chain[z] = keep[z] > t + 1 ? Math.min(ceil[z], chain[z]) : 0;
-        let dot = per;
+        let dot = o.dot && !kill ? per : 0;
         sum += dot;
         if (sum >= o.hp) kill = t;
-        if (!kill && !half && sum * 100 >= o.hp * pressurePercent) {
+        if (!kill && !half && sum >= o.hp / 2) {
           half = t;
           preShield = sum;
         }
@@ -1547,88 +1181,54 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
                 dreamUntil: Array.from(dream),
               }
             : null;
-        // Rou is currently supported for short routes before the first
-        // pressure dispel. Other branches need a full shield-order model.
-        if ((rou || wind4 || carry || olivier || (support && !elpis && !venaka)) && queued === 'C1' && !kill && !last && !inv) return null;
         if (!kill && (!last || observed)) {
-          if (contractActor >= 0) {
-            const a = contractActor;
-            purged[a] = 4;
-            water[a] = deduct[a] = etStacks[a] = etUntil[a] = dream[a] = shrine[a] = 0;
-            guest[a] = innShield[a] = shieldExpiry[a] = 0;
-            dreamVal[a] = innVal[a] = 0;
-            white &= ~(1 << a);
+          if (wiped) {
+            purged[4] = 4;
+            water[4] =
+              deduct[4] =
+              etStacks[4] =
+              etUntil[4] =
+              dream[4] =
+              shrine[4] =
+              guest[4] =
+              innShield[4] =
+              shieldExpiry[4] =
+                0;
+            dreamVal[4] = innVal[4] = 0;
+            white &= ~16;
           }
           if (queued === 'C1') {
             if (!inv) {
               pressure = t + 1;
               executed = 'C1';
-              // ET #2 is already on the field when summoned, even though its
-              // first selectable action is next turn. It has no earlier buffs.
-              if (o.loadouts && t===secondJoin-2 && (alive&4)) {
-                const unit=o.aux[2];
-                const damage=down(pressureHit*(1-Math.min(90,unit.def)/100)*unit.element.incoming);
-                const remaining=Math.max(0,unit.hp-damage);
-                if(log)arrival={i:8,hpBefore:unit.hp,damage,hp:remaining};
-                if(!remaining){secondFallen=true;death=death||t+1}
-              }
             } else canceled = true;
           }
           if (queued === 'C2' && !o.mineOnQueue) {
             closed = t + 1;
             if (inv) canceled = true;
-            else if ((o.beforeDot ? sum - per : sum) * 100 >= o.hp * breakPercent && !o.onlyOpening) {
+            else if ((o.beforeDot ? sum - per : sum) * 10 >= o.hp * 7 && !o.onlyOpening) {
               broken = t + 1;
               executed = 'C4';
             } else {
               mine = t + 1;
-              blocked = mine + mineDuration;
+              blocked = mine + 10;
               executed = 'C2';
             }
           }
           if (queued === 'C4') executed = 'C4';
-          // Search only. A full-HP Glacia cannot survive a lethal physical
-          // hit without a shield. Leave partial HP and shield order to replay.
-          if (o.glaciaHits && !death && !observed && !inv && t !== 3 && (alive & 16) &&
-              !executed && !pressure && !(white & 16) && !ward && shieldExpiry[4] <= t) {
-            const event = o.glaciaHits[i / width];
-            if (event?.damage && event.area.includes(pos[4])) {
-              const u = o.aux[4];
-              const hit = down(event.damage * (1 - Math.min(90, u.def) / 100) *
-                protectionAt(4, t + 1) * u.element.incoming);
-              if (hit >= u.hp) death = t + 1;
-            }
-          }
-          function recovery(actor, max, at) {
-            // The live idol heal uses Helena's current magic. Existing heals
-            // on surviving allies persist until expiration or dispel.
-            const magic = o.heal ?? 2294;
-            const idolHeal = o.aliveMasks
-              ? down(magic * (1 + magicPlus(1,at) + (available(idol, 4, 1, at) ? hBonus : 0) +
-                  (available(queen, 4, 1, at) ? 0.8 : 0) + (available(queen - 2, 2, 1, at) ? 0.7 : 0)))
-              : magic;
-            return (available(idol, 4, actor, at) ? idolHeal : 0) +
-              (available(healing, 4, actor, at) ? (catalog ? down(skills[10][0].VALUE3 * max / 100) : 0.25 * max) : 0);
-          }
           for (let j = 0; j < 2; j++) {
             const actor = 6 + j,
               hp0 = hp[j],
               max = maxhp[j],
               place = pos[actor];
-            if (!(alive & (1 << actor)) || (o.aliveMasks && hp0 <= 0)) {
-              hp[j] = 0;
-              continue;
-            }
-            const heal = recovery(actor, max, o.aliveMasks ? t : t + 1);
+            const heal =
+              (available(idol, 4, actor, t + 1) ? (o.heal ?? 2294) : 0) +
+              (available(healing, 4, actor, t + 1) ? 0.25 * max : 0);
             let incoming = 0;
             hp[j] = Math.min(max, hp[j] + heal);
-            // Live C2 lays mines without an immediate hit. Its damage reduction
-            // still applies to the enemy-turn bleed tick below.
-            const noHit = inv || executed === 'C4' || (o.loadouts && executed === 'C2');
-            if (!noHit && hazard(t, place, executed) && !observed) {
-              const rawHit = executed === 'C1' ? pressureHit : t === 7 ? o.slash : pressure ? 47640 : 23820;
-              const protection = catalog && o.loadouts ? protectionAt(actor, t + 1)
-                : available(defense, 4, actor, t + 1)
+            if (!inv && executed !== 'C4' && hazard(t, place, executed) && !observed) {
+              const rawHit = executed === 'C1' ? 79400 : t === 7 ? o.slash : pressure ? 47640 : 23820;
+              const protection = available(defense, 4, actor, t + 1)
                 ? 0.3
                 : available(mitigation, 6, actor, t + 1) && cover & (1 << actor)
                   ? 0.5
@@ -1636,14 +1236,7 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
               const absorb =
                 (white & (1 << actor) ? 0.5 * max : 0) +
                 (purged[actor] < t && diamond(place, pos[2]) ? ward : 0);
-              const hit = rawHit * raw[j] * protection;
-              // In live battles the game truncates the hit and the shield separately.
-              incoming = Math.max(0, o.loadouts ? down(hit) - down(absorb) : Math.ceil(hit - absorb - 1e-6));
-              if (available(hoodWard, 4, actor, t + 1)) {
-                const used = Math.min(hoodLeft[j], incoming);
-                hoodLeft[j] -= used;
-                incoming -= used;
-              }
+              incoming = Math.max(0, Math.ceil(rawHit * raw[j] * protection - absorb - 1e-6));
               if (shieldExpiry[actor] > t && innShield[actor] > 0) {
                 const used = Math.min(innShield[actor], incoming);
                 innShield[actor] -= used;
@@ -1657,32 +1250,36 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
               }
             }
             if (log) life.push({ actor, hp0, hit: incoming, left: hp[j] });
-            if (!o.aliveMasks) hp[j] = Math.min(max, hp[j] + heal);
+            hp[j] = Math.min(max, hp[j] + heal);
           }
-          if (executed === 'C1') settlePressure(t + 1);
-          // A unit must survive the hit and retain its heal after the dispel.
-          if (o.aliveMasks) {
-            for (let j = 0; j < 2; j++) {
-              const actor = 6 + j;
-              if (hp[j] <= 0) continue;
-              hp[j] = Math.min(maxhp[j], hp[j] + recovery(actor, maxhp[j], t + 1));
-            }
+          if (executed === 'C1') {
+            for (let a = 0; a < 8; a++)
+              if (white & (1 << a)) {
+                const max = a === 6 ? o.nh : a === 7 ? o.fh : o.aux[a].hp;
+                const wind = a >= 6 || o.aux[a]?.wind,
+                  def = a === 6 ? o.ndef : a === 7 ? o.fdef : o.aux[a].def;
+                const protection = available(defense, 4, a, t + 1)
+                  ? 0.3
+                  : available(mitigation, 6, a, t + 1) && cover & (1 << a)
+                    ? 0.5
+                    : 1;
+                wallLive[a] =
+                  Math.floor(max / 2) >
+                  Math.ceil(79400 * (wind ? 0.5 : 1) * protection * (1 - def / 100) - 1e-6);
+              }
+            settlePressure(t + 1);
           }
-          if ((alive & (1 << slot)) && available(queen, 4, slot, t + 1)) {
+          if (available(queen, 4, slot, t + 1)) {
             restored++;
             mana = Math.min(30, mana + 1);
           }
-          if ((alive & 8) && available(cheer,8,3,t+1)) {
-            cheerEnemy = cheerSp;
-            mana = Math.min(30,mana + cheerSp);
-          }
-          if (o.dot === 2) after = pulse(t + 1, mountain, mine === t + 1 ? mineFactor : guard);
+          if (o.dot === 2) after = pulse(t + 1, mountain, mine === t + 1 ? 0.1 : guard);
           if (o.dot === 2) {
             sum += after;
             dot += after;
             if (sum >= o.hp) kill = t + 1;
           }
-          if (!kill && !half && sum * 100 >= o.hp * pressurePercent) {
+          if (!kill && !half && sum >= o.hp / 2) {
             half = t + 1;
             preShield = sum;
           }
@@ -1710,13 +1307,11 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         if (log)
           trace.push({
             helperLog,
-            arrival,
             t,
             g,
             moon,
             moonActive: moon > t,
             wiped: !!wiped,
-            contractActor,
             deductUntil: Array.from(deduct),
             adjustment,
             dotLog,
@@ -1725,12 +1320,11 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
             oldReady,
             ready: Array.from(ready),
             queenUntil: available(queen, 4, slot, t) ? queen : 0,
-            queenSP: restored, cheerEnemy,
+            queenSP: restored,
             shrineUntil: Array.from(shrine),
             guestUntil: Array.from(guest),
             support: {
               pos: Array.from(pos),
-              ward,
               auraUntil: aura,
               auraMask,
               refMask,
@@ -1773,8 +1367,16 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         mana = Math.min(30, mana + 2 * boss.回合回复);
         if (kill) break;
       }
-      if (plan.length < 88 && !o.endOnAlly)
+      if (plan.length < 77)
         return {
+          minLife,
+          preShield,
+          moon,
+          first,
+          kill,
+          over: sum - o.hp,
+          chargeAt,
+          reserved,
           mana,
           total: sum,
           d8,
@@ -1794,6 +1396,9 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
         };
       if (o.requireSummon && !first) return null;
       return {
+        moon,
+        mana,
+        ready: Array.from(ready),
         debt: 0,
         d8,
         d9,
@@ -1886,4 +1491,4 @@ function createRaid15(data, slot = 0, expanded = true, singleET = false, rou = f
     createEvaluator,
   };
 }
-if (typeof module !== 'undefined') module.exports = createRaid15;
+if (typeof module !== 'undefined') module.exports = createRaid13;

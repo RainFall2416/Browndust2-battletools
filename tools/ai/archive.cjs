@@ -98,4 +98,4 @@ function main([command,...args]){
     return {file};
   }finally{ctx.db.close()}
 }
-module.exports={main,number};
+module.exports={main,number,verify};

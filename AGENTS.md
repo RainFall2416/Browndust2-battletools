@@ -58,7 +58,7 @@
 - 監看本線先用 `loop-status --brief`，多線才加 `--target 當季工作軸長`，下次加 `--since 上次cursor`。unchanged 就不展開。next 是建議，monitor 讓本機續算，stopped 先查停機原因，inspect 看完整錯誤。不要為讀摘要喚起第二個搜尋。只在需要查 PID、各策略統計、配裝或異常時移除 `--brief`。
 - 短測先用 `hunt --budget 12000 --brief`。best 對應 batchGap，gap 與 improved 以相同條件的全期最佳為準。正式搜尋的 verified 計通過重播的局部改善，預演計所有通過重播的結果。T15 同級有完整紀錄時 gap 以嚴格超越該紀錄為準。預設自動分配，測單一假設才加 `--phase local`、`splice`、`burst` 或 `range`，分別偏重微調、拼接、爆發轉移、廣域變異。phase 控制搜尋模式，仍有共用的起始片段與擾動。
 - 需要推演時先用 `cause --brief --id 本期有效編號`。up 是可能改善的改動，risk 是更動後損失大的操作，trade 是換取餘 SP 的代價，blocked 是常見失敗原因。缺欄表示沒有對應樣本。保留 risk，先試 up，再評估 trade。若 next 提示 constraint、explore、mix，先看原因與候選編號，依下表調整。實驗前先按下方規範停本線。
-- **202612水會戰王**（`water-001`）已封存，保留 `water-v1` 重播。T13 與 T15 共用 `src/raid15.js` 快算，`src/raid13.js` 負責舊短軸重播。換季將兩支與 `src/raid-202612-water.js` 視為歸檔版本，保持重播入口可用。先驗證 `src/raid-rules.js` 中可沿用的共用規則與現有模型。若無適用模型，另建當季專屬引擎，勿覆寫舊腳本。
+- **202612水會戰王**（`water-001`）已封存，保留 `water-v1` 重播。專屬腳本已移至 `src/archive/water-001/`。`search.js` 供該期搜尋與完整重播，`short-replay.js` 供舊短軸重播，`rules.js` 保留當期規則。T13、T15 是歷史資料的引擎識別，不是通用目標。新首領先驗證 `src/raid-rules.js` 中可沿用的共用規則與現有模型。若無適用模型，另建當季專屬引擎，勿覆寫舊腳本。
 
 ## 先選一條指令
 
@@ -109,9 +109,22 @@ Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'tools/solve
 
 ## 從零試隊與低用量搜尋
 
+先用 `coverage --file private/boss-script.json` 看這份 fixed-v1 劇本能試哪些效果。尚未建檔可用 `coverage --version 圖鑑版本` 看單體基準。eligible 為可入隊人數，usable 為服裝數，blocked 與 effects 說明排除原因。+5 開潛能僅代表圖鑑能力，帳號持有、範圍與條件要另外核實。缺少部位範圍、未解析效果、特殊形態與動態召喚不當成可用技能。舊 P 仍保留，新試組使用獨立版本，請從同版本的 P 接續。
+
 1. 用 `boss-team --id 新ID --file private/boss-script.json --budget 12`，輸入當期劇本，省略 team 和 seeds。看 top、next、failure，必要時用同一命令加 `--from P號`。P 只是試組。確認角色、服裝與實際可用裝備，取得獨立遊戲實測，按指南做 boss-probe、boss-log、boss-lock。禁止把預測當實測。
 2. 當期已啟用，想同時試裝、試隊和排軸，先用 `hunt --budget 256 --develop 28 --workers 2 --brief`。develop 從總預算中取 28 次，最多 20 次換裝和 8 次試隊，剩餘預算按候選隊均分。可填 2～896，至少留 8 次排軸。看 development.fit.delta、team、gains 及 teams 各隊的 id、budget、computed、verified、best、delta。排軸計數與 development 分列，勿漏算。預演中用 `preview-status --season ID` 確認各組領先者。
 3. 已有目標隊伍就直接 `hunt --seeds F1,F2 --budget 256 --workers 2 --brief`。最多 4 個同級有效起點，不與 develop、groups 混用。自動選隊可加 `--groups 1` 到 `--groups 4`，預算滿 64 預設最多 4 隊。以角色和服裝區別核心。每隊至少 8 次。只在同組比較，失效軸不可當起點或提供片段。
 4. `tune --id F1 --budget 96` 逐件試主詞條一、二及三個副詞條，可加 `--slot 1` 限定隊員或 `--offset 3` 輪換候選。上限 4096。圖鑑主詞條依各自選項，副詞條可重複，順序等價。可試本人同部位專屬裝，extra 隨該裝備固定生效。保留逐件煉製分數與魔獸裝限制，不替空槽補裝，不挪用其他槽的 24。先篩不同面板，再完整試算。changes 只列採用的改善。有限預算不保證全域最優。
 5. `evolve --id F1 --budget 24 --random 7` 換人，或加 `--slot 1 --allow 艾瑞克 --skill Alec_1` 指定角色與服裝。上限 256。`evolve --id F1 --from F2 --budget 16` 從同級 F2 取優勢片段，可加 `--turn 3` 指定 T3。站位與出手順序依槽位，技能按服裝匹配，可帶入同級隊員。從 T1 重算。signals 是來源優勢，top[].gains 是重組後實得優勢，每列依序為指標、優勢最大回合、差額、之後首次不再領先回合。null 表示共同觀察期間未見消失。指標為單輪傷害、結餘 SP、最低生命、弱點命中部位數、連鎖。failures 提供未通過的原因。
 6. `loop` 在固定劇本連續停滯達介入間隔時，本機另試最多 44 次配裝與換隊，下一批從同級有效候選續搜。預設每 6 批，`--intervene 0` 關閉。先看 `loop-status --brief` 的 tactic.fit、team、valid，長期無改善才人工指定另一組假設。202612 水會戰王保留原有專項流程。以上 F、回合與角色均為語法示例，須替換成當期可用資料。
+
+### 比較新核心
+
+- 試組時沿用原始 ID、劇本、size、allow，加 `--from P1 --slots 1,2 --swap 角色甲,角色乙 --budget 4`。正式或預演用 `evolve --id F1 --slots 1,2 --allow 角色甲,角色乙 --budget 4`。格位從 1 起，角色依序對應且不可已在隊上。三人用三格、三名與 `--budget 8`。只做這組對照，既有合法結果可重用。P 與 F 不可混用。
+- synergy.ids、totals、kills 依位元遮罩對齊，雙人順序為原隊、甲、乙、甲乙，三人再接丙、甲丙、乙丙、甲乙丙。先核對有效性與擊殺回合，再看全換是否勝過所有對照。interaction 是同一擊殺回合或全未擊殺時的交互差額，雙人為甲乙減甲減乙加原隊。缺項或不同回合回傳 null。正值不代表贏過原隊，也不能單獨證明角色因果。
+- 一般換人從 T1 重排技能、爆發、位置和順序，也試同級攻防詞條。指定片段重組則保留移植動作後重播。replans 為內部整軸評估次數，與 tested 的候選數分列。無指定條件且人數充足時，evolve 預算滿 8 自動加入雙人對照，滿 12 改為三人。`hunt --develop 28` 可啟動雙人，停滯介入的 44 次預算可啟動三人。
+- 保留同級有效候選中未被另一隊全面壓過的解。首位依最短擊殺與同 T 總傷，其餘輪替不同優勢。advantages 列出相對領先隊較好的項目，peak 為最高單輪我方傷害，weak 為單輪弱點命中峰值，links 為最高連鎖，sp、hp 為最低結餘與最低生命，opening 為前半段累積。探索候選不等同刷新 R。失效標記和同級限制仍優先。
+
+### 封存期盲測
+
+在具備本機封存資料的專案根目錄執行 `node tools/blind-water.cjs --seed 227 --teams 384 --steps 12000`，再以不同 seed 重複。隔離程序只能讀取匯出的機制、圖鑑及通用模組，禁止輸入舊隊與分數。等所有批次均輸出 SHA256，才執行 `node tools/judge-water.cjs blind-water-XXXXXX blind-water-YYYYYY`，參數使用各次輸出的資料夾末段。檔案保存在 `private/solver/experiments/`。此評估限七名常駐角色、全 23、無 ET、通用水王模型。replayed 表示通用重播一致，nativeAccepted 表示通過專用引擎入口。nominalR16Pct 只是跨模型數值比例。不得據此發 R、修改封存資料或啟用該期。

@@ -432,7 +432,7 @@ const SolverSixteen = ((T, D, B, axis, createRaid) => {
   return { preset, evaluate, simulate, measurement, summonShield };
 })(
   ...(typeof module !== 'undefined'
-    ? [require('./planner'), require('./teams'), require('./book'), require('./axis'), require('./raid15')]
+    ? [require('./planner'), require('./teams'), require('./book'), require('./axis'), require('./archive/water-001/search')]
     : [Solver, SolverTeams, SolverBook, SolverAxis, createRaid15])
 );
 if (typeof module !== 'undefined') module.exports = SolverSixteen;

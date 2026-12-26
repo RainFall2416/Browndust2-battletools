@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { session, explore } = require('../src/replay.js');
 const example = require('../src/example.js');
 const gear = require('../src/gear.js');
-const models = [require('../src/raid13.js'), require('../src/raid15.js')];
+const models = [require('../src/archive/water-001/short-replay.js'), require('../src/archive/water-001/search.js')];
 
 test('三轮演示可以重复结算，输入保持不变', () => {
   const a = example(),

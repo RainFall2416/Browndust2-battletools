@@ -49,7 +49,7 @@ async function hunt(ctx,{target=ctx.m.target,aim,workers=2,budget=1000,develop,g
     start=seed(db,groupLeader(db,groupId,pool.gear));
   }
   const list=seeds.length?seeds.map(id=>seed(db,id)):
-    require('./evolve.cjs').frontier(ctx,start,Math.min(groups??(budget>=64?4:1),Math.floor(budget/8)),pool.gear);
+    require('./evolve.cjs').frontier(ctx,start,Math.min(groups??(budget>=64?4:1),Math.floor(budget/8)),pool.gear,trend.stale);
   const rank=db.prepare('SELECT pool FROM usable_rank WHERE uid=?');
   const groupId=rank.get(leader.id)?.pool;
   for(const c of list){
@@ -69,7 +69,9 @@ async function hunt(ctx,{target=ctx.m.target,aim,workers=2,budget=1000,develop,g
   const win=results.find(x=>x.record)??(development?.record?development:undefined);
   const teams=list.map((c,i)=>{
     const jobs=results.filter(r=>r.seed===c.id);
-    return {id:number(db,c),budget:budgets[i],computed:jobs.reduce((n,r)=>n+r.computed-r.hits-r.blocked,0),
+    const score=c=>ctx.discoveryScores?.get(c.id)?.metrics;
+    const advantages=require('./discovery.cjs').advantages(score(c),score(start));
+    return {id:number(db,c),advantages,budget:budgets[i],computed:jobs.reduce((n,r)=>n+r.computed-r.hits-r.blocked,0),
       verified:jobs.reduce((n,r)=>n+r.verified,0),best:number(db,seed(db,jobs[0].best)),delta:jobs[0].total-c.total};
   });
   return {target,random,development,teams,workers:Math.min(workers,results.length),tier,gear:pool.gear,prepared,loadout:inspect(engine(ctx),c,pool.gear),

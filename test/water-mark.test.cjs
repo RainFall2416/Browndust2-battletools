@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const axis = require('../src/axis');
-const createRaid = require('../src/raid15');
+const createRaid = require('../src/archive/water-001/search');
 
 test('致命之眼的連鎖增傷取決於首擊時點，歷史回放保留舊規則', () => {
   const model = createRaid(axis.params, 3, false);

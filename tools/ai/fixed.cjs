@@ -28,11 +28,11 @@ function initial(profile,id){
       const row=c&&B.rowFor(c,s.level,s.potential);
       check(row&&!choices.has(s.id),'技能不存在或重複 '+s.id);
       check(!c.summons?.length&&s.id!=='Diana_3','此技能仍有未支援效果，動態召喚 '+s.id);
-      check(!row.extra&&!B.convert(c,row).omitted.length,'此技能仍有未支援效果 '+s.id);
+      check(!row.extra&&!B.convert(c,row,profile.scope).omitted.length,'此技能仍有未支援效果 '+s.id);
       choices.set(s.id,row);
       return c;
     });
-    const u=B.makeUnit({...ch,costumes},choices);
+    const u=B.makeUnit({...ch,costumes},choices,profile.scope);
     return {...u,...T.battle.gear(u,slot),...(slot.training?{training:slot.training}:{})};
   });
   check(new Set(actors.map(u=>u.name)).size===actors.length,'隊員不可重複');

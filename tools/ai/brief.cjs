@@ -21,7 +21,7 @@ function status(s){
     return {target,aim:l.aim,kill:l.kill,objective:l.objective,running,state,workers:l.workers,cpu:l.cpu,cpuPct:l.last?.cpuPct,waitPct:l.last?.waitPct,gear:l.gear,loadout:l.loadout,batches,computed,busyRetries,error,stale:l.trend?.stale,
       gap:l.trend?.gap,best:l.last?.best,perSec:l.last?.perSec,next:decision(l),
       tactic:t&&{cycle:t.cycle,stage:t.stage,focus:t.focus,why:t.reason,risk:t.risk,blocked:t.blocked,
-        seed:t.seed,reverse:t.reverse,team:t.team,fit:t.fit,valid:t.valid}};
+        seed:t.seed,reverse:t.reverse,team:t.team,fit:t.fit,valid:t.valid,interaction:t.synergy?.interaction}};
   })};
 }
 module.exports={hunt,status,decision};

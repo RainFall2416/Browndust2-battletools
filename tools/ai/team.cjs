@@ -6,6 +6,7 @@ const {check,parse,json,hash,catalog,draft}=require('./catalog.cjs');
 const {neutral,applicable}=require('./neutral.cjs');
 const {complete}=require('./replay.cjs');
 const finish=require('../../history/finish.js');
+const discovery=require('./discovery.cjs');
 function roster(T,B,allowed,field,skillId){
   const pool=[];
   for(const ch of T.battle.characters.values()){
@@ -15,7 +16,7 @@ function roster(T,B,allowed,field,skillId){
       const row=B.rowFor(c,5,true);
       if(!row||row.extra||c.summons?.length||c.costumeId==='Diana_3'||skillId&&c.costumeId!==skillId)continue;
       if(field&&['最前方','跳過'].includes(c.target)&&!field.moves[c.costumeId])continue;
-      const {skill,omitted}=B.convert(c,row);
+      const {skill,omitted}=B.convert(c,row,field?'parts-v1':'single-neutral');
       if(omitted.length)continue;
       if(field&&skill.hits&&(skill.power||!['自己','我方'].includes(c.target))&&!field.moves[c.costumeId])continue;
       const ally=skill.fx.filter(f=>(field?.phases.some(q=>q.match[ch.attribute]?.bonus)||applicable(f))&&f.area!=='self');
@@ -26,8 +27,11 @@ function roster(T,B,allowed,field,skillId){
           .reduce((sum,x)=>sum+x.weak*x.scale,0)));
       })):1;
       const damage=skill.power*ch.maxlevel.atk/100*coverage;
-      const value=damage/(1+skill.sp/4)+500*skill.gain+300*ally.length+100*skill.hits;
-      choices.push({id:c.costumeId,value,guard,damage,sp:skill.gain,links:skill.hits,buff:ally.length});
+      const vulnerable=Object.values(c.effects).some(e=>e.applyTarget==='enemy'&&e.params.vulnerabilityType);
+      const refund=Object.values(c.effects).find(e=>e.fnName==='applyActionSp_increase'&&e.applyTarget==='ally');
+      const income=skill.gain+(refund?(row[refund.params.per_value]??refund.params.per_value):0);
+      const value=damage/(1+skill.sp/4)+500*income+300*(ally.length+Number(vulnerable))+100*skill.hits;
+      choices.push({id:c.costumeId,value,guard,damage,sp:income,links:skill.hits,buff:ally.length+Number(vulnerable)});
     }
     if(!choices.length)continue;
     choices.sort((a,b)=>b.value-a.value);
@@ -70,7 +74,8 @@ function evaluate(T,spec,team){
     r.order.sort((a,b)=>team[b].sp-team[a].sp||team[b].support-team[a].support||team[a].damage-team[b].damage);
   }
   const base=T.simulate(p);
-  const plans=base.errors?[p]:[p,T.draft(p).plan];
+  const built=discovery.rebuild(T,p);
+  const plans=base.errors?[built.p]:[built.p,T.draft(p).plan];
   const trials=plans.map(q=>{
     const v=finish(T.simulate(q),q),last=v.turns.at(-1);
     const total=v.total-last.secondTick;
@@ -84,19 +89,19 @@ function evaluate(T,spec,team){
     const next=alive>=0?'survival':spare<=1?'sp':v.turns.some(t=>t.links<5)?'support':'damage';
     const seed={order:q.rounds.map(r=>r.order),pos:q.rounds.map(r=>r.pos),
       actions:q.rounds.map(r=>r.actions.map(a=>4*a.id+a.b))};
-    return {model:{...model,seeds:[seed]},carries:carries.map(u=>u.name),failure:failure&&[failure.t,failure.problems[0]??"生存"],valid,spare,kill:v.kill,total,next,weak,
+    return {model:{...model,seeds:[seed]},metrics:discovery.metrics(v),core:team.map(u=>u.name).sort().join('/'),carries:carries.map(u=>u.name),failure:failure&&[failure.t,failure.problems[0]??"生存"],valid,spare,kill:v.kill,total,next,weak,
       survived:alive<0?99:alive*2+1};
   });
   return trials.sort(order)[0];
 }
-function team(db,{file,id,size=8,budget=12,random=1,allow,from}){
+function team(db,{file,id,size=8,budget=12,random=1,allow,from,slots:positions,swap}){
   const spec=parse(file);
   check(spec.id===id&&spec.engine==='fixed-v1'&&['single-neutral','parts-v1'].includes(spec.scope),'請使用已支援的當期模型');
   check(!('team' in spec||'seeds' in spec),'請提供未指定 team 與 seeds 的首領劇本，續測可加 --from P號');
   check(size>=1&&size<=8&&budget>=1&&budget<=64&&random<=0xffffffff,'size 1～8，budget 1～64，random 為 uint32');
   const cat=catalog(spec.catalog);
   const allowed=allow?.split(',');
-  const scope=hash([spec,cat.digest,size,allowed?.slice().sort(),5]);
+  const scope=hash([spec,cat.digest,size,allowed?.slice().sort(),6]);
   try{
     require('../../src/runtime.cjs').use(cat.load({boss:spec.boss,skillIds:[],collection:{atk:0,matk:0,hp:0,prop:0,rate:0},fixedId:id}));
   }finally{cat.db.close()}
@@ -113,18 +118,45 @@ function team(db,{file,id,size=8,budget=12,random=1,allow,from}){
   const roles=['sp','support','damage','survival','damage','support','damage','damage'];
   const rank=Object.fromEntries([...new Set(roles)].map(k=>[k,pool.slice().sort((a,b)=>b[k]-a[k])]));
   const save=db.prepare('INSERT OR IGNORE INTO team_trial(scope,k,body) VALUES(?,?,?)');
-  let tested=0,swaps=0;
-  for(let i=0;i<budget*12&&tested<budget;i++){
+  let tested=0,swaps=0,synergy;
+  const key=slots=>hash(slots.map(x=>[x.name,...x.skills.map(s=>s.id).sort()]).sort((a,b)=>a[0].localeCompare(b[0])));
+  const parentSlots=parent=>parent.model.team.map(u=>({...pool.find(x=>x.name===u.name),skills:u.skills}));
+  if(positions||swap){
+    const slots=positions?.split(',').map(n=>Number(n)-1),names=swap?.split(',');
+    check(source&&slots&&names&&[2,3].includes(slots.length)&&names.length===slots.length&&budget>=2**slots.length&&
+      slots.every(n=>Number.isInteger(n)&&n>=0&&n<size)&&new Set(slots).size===slots.length&&new Set(names).size===names.length&&
+      names.every(name=>pool.some(x=>x.name===name)&&!source.model.team.some(u=>u.name===name)),
+      '協同測試需要同範圍 --from P號、--slots 與 --swap，兩或三個不同的外部角色及足夠預算');
+    const ids=[];
+    synergy=discovery.factorial(names,mask=>{
+      const lineup=parentSlots(source);
+      slots.forEach((i,k)=>{if(mask&(1<<k))lineup[i]=pool.find(x=>x.name===names[k])});
+      const k=key(lineup);
+      let row=results.find(x=>key(x.model.team)===k);
+      if(!row){
+        row=evaluate(T,spec,lineup);row.parent=from;
+        const saved=save.run(scope,k,json(row));
+        check(saved.changes,'另一程序已寫入，請重新查詢');
+        row.n=saved.lastInsertRowid;tested++;swaps++;
+        results.push(row);
+      }
+      ids.push('P'+row.n);
+      return row;
+    });
+    Object.assign(synergy,{ids,slots:slots.map(i=>i+1)});
+  }
+  for(let i=0;!synergy&&i<budget*12&&tested<budget;i++){
     results.sort(order);
-    const parent=source||results[0];
+    const promising=discovery.select(results.filter(r=>r.valid),4,i);
+    const parent=source||promising[i%Math.max(1,promising.length)]||results[0];
     const replace=parent&&i%3!==2;
-    const slots=replace?parent.model.team.map(u=>pool.find(x=>x.name===u.name)):[];
+    const slots=replace?parentSlots(parent):[];
     const slot=replace?(i%3===0?(parent.weak??rand(size)):rand(size)):0;
     if(replace)slots[slot]=null;
     for(let j=slot;j<size;j++){
       if(slots[j])continue;
       const role=replace?(i%3===0?parent.next:roles[rand(roles.length)]):size<3?'damage':roles[j];
-      const choices=rank[role].filter(c=>!slots.includes(c));
+      const choices=rank[role].filter(c=>!slots.some(u=>u?.name===c.name));
       const count=Math.min(choices.length,1+i);
       slots[j]=choices[rand(count)];
     }
@@ -136,7 +168,7 @@ function team(db,{file,id,size=8,budget=12,random=1,allow,from}){
         slots[slot]={...candidate,skills};
       }
     }
-    const k=hash(slots.map(x=>[x.name,...x.skills.map(s=>s.id).sort()]).sort((a,b)=>a[0].localeCompare(b[0])));
+    const k=key(slots);
     if(seen.has(k))continue;
     seen.add(k);
     const result=evaluate(T,spec,slots);
@@ -150,24 +182,42 @@ function team(db,{file,id,size=8,budget=12,random=1,allow,from}){
   const folder=path.join(draft(id),'teams');
   fs.mkdirSync(folder,{recursive:true});
   results.sort(order);
-  const shortlist=results.filter(r=>r.valid).slice(0,3);
+  const shortlist=discovery.select(results.filter(r=>r.valid),3,prior.length);
   const failed=results.find(r=>!r.valid);
   if(!shortlist.length&&failed)shortlist.push(failed);
   const child=from&&results.find(r=>r.parent===from);
   if(child&&!shortlist.includes(child))shortlist.push(child);
+  if(synergy)for(const x of results)if(synergy.ids.includes('P'+x.n)&&!shortlist.includes(x))shortlist.push(x);
   const entries=shortlist.map(r=>{
     const ref='P'+r.n;
     const dest=path.join(folder,ref+'.json');
     if(r.valid&&!fs.existsSync(dest))fs.writeFileSync(dest,json(r.model),{flag:'wx'});
-    return {id:ref,parent:r.parent,team:r.model.team.map(u=>u.name),carries:r.carries,valid:r.valid,kill:r.kill,total:r.total,
+    return {id:ref,parent:r.parent,advantages:r.valid?discovery.advantages(r.metrics,shortlist[0].metrics):undefined,team:r.model.team.map(u=>u.name),carries:r.carries,valid:r.valid,kill:r.kill,total:r.total,
       spare:r.spare,next:r.next,failure:r.failure,...(r.survived===99?{}:{loss:r.survived})};
   });
   check(entries.length,'候選已由其他程序提交，請重查');
   const top=entries.filter(r=>r.valid),diagnostics=entries.filter(r=>!r.valid);
-  return {stage:'draft',tested,swaps,prior:prior.length,
+  return {stage:'draft',tested,swaps,synergy,prior:prior.length,
     ...(child?{comparison:{base:from,child:'P'+child.n,delta:child.total-source.total,
       preferred:order(child,source)<0?'P'+child.n:from}}:{}),top,
     ...(diagnostics.length?{diagnostics}:{}),
     ...(top.length?{file:path.relative(process.cwd(),path.join(folder,top[0].id+'.json'))}:{})};
 }
-module.exports={team,roster};
+function coverage(T,B,field){
+  const out={characters:T.battle.characters.size,costumes:T.battle.skins.size,eligible:0,usable:0,
+    blocked:{},effects:{}};
+  const plans=roster(T,B,undefined,field);
+  const ids=new Set(plans.flatMap(x=>[...x.skills.map(s=>s.id),...x.alternates]));
+  out.eligible=plans.length;out.usable=ids.size;
+  for(const c of T.battle.skins.values()){
+    if(ids.has(c.costumeId))continue;
+    const row=B.rowFor(c,5,true);
+    const missing=row?B.convert(c,row,field?'parts-v1':'single-neutral').omitted:[];
+    const reason=c.summons?.length||c.costumeId==='Diana_3'?'summon':!row||row.extra?'special':missing.length?'effects':'range';
+    out.blocked[reason]=(out.blocked[reason]??0)+1;
+    if(reason==='effects')for(const f of new Set(missing))out.effects[f]=(out.effects[f]??0)+1;
+  }
+  out.effects=Object.entries(out.effects).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  return out;
+}
+module.exports={team,roster,coverage,evaluate};
